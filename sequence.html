@@ -1,0 +1,1980 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Sequence Neuron</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+    <style>
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2rem; }
+      body { padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)); }
+    </style>
+    <style>
+      :root {
+        --bg: #0c0e11;
+        --panel: #12151a;
+        --panel2: #171b21;
+        --line: #262c35;
+        --ink: #e8ecf1;
+        --dim: #8b95a3;
+        --faint: #5c6672;
+        --lime: #a6e36b;
+        --lime-dim: #3d5a28;
+        --amber: #f0b35e;
+        --blue: #6b9bf0;
+        --red: #ef7d6b;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; }
+      body {
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 15px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      main { max-width: 1080px; margin: 0 auto; padding: 18px 18px 40px; }
+
+      /* ---- cycle strip ---- */
+      .strip {
+        display: flex; flex-wrap: wrap; gap: 8px 26px;
+        padding: 10px 14px;
+        border: 1px solid var(--line); border-radius: 10px;
+        background: var(--panel);
+        font-size: 12.5px; color: var(--dim);
+        font-variant-numeric: tabular-nums;
+      }
+      .strip b { color: var(--ink); font-weight: 500; }
+      .strip .live { color: var(--lime); }
+      .pulse {
+        display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+        background: var(--lime); margin-right: 7px; vertical-align: 1px;
+      }
+      .pulse.frozen { background: var(--amber); }
+
+      .lede { margin: 22px 2px 14px; font-size: 17px; }
+      .lede .dim { color: var(--dim); font-size: 13.5px; display: block; margin-top: 3px; }
+
+      /* ---- confidence handoff ---- */
+      .handoff {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+        margin-bottom: 14px; padding: 12px 14px;
+        border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+        transition: border-color 0.2s;
+      }
+      .handoff[data-state="inserting"] { border-color: var(--lime-dim); }
+      .handoff[data-state="override"] { border-color: #6b5327; }
+      .handoff-main {
+        display: flex; align-items: center; gap: 11px;
+        flex: 1 1 280px; min-width: min(100%, 270px);
+      }
+      .state-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--blue); flex: 0 0 auto; }
+      .handoff[data-state="inserting"] .state-dot { background: var(--lime); box-shadow: 0 0 12px rgba(166,227,107,0.55); }
+      .handoff[data-state="override"] .state-dot { background: var(--amber); }
+      #handoffState { font-size: 14px; font-weight: 700; letter-spacing: 0.08em; }
+      .handoff[data-state="inserting"] #handoffState { color: var(--lime); }
+      .handoff[data-state="override"] #handoffState { color: var(--amber); }
+      #handoffDetail { font-size: 11.5px; color: var(--dim); margin-top: 1px; font-variant-numeric: tabular-nums; }
+      .handoff-counts {
+        display: flex; flex-wrap: wrap; gap: 5px 16px;
+        font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums;
+      }
+      .handoff-counts b { color: var(--ink); font-weight: 500; }
+      .handoff-counts .machine-count b { color: var(--lime); }
+      .threshold-control { font-size: 12.5px; color: var(--dim); display: flex; align-items: center; gap: 10px; min-height: 40px; }
+      .threshold-control output { color: var(--amber); min-width: 38px; font-variant-numeric: tabular-nums; }
+      .threshold-control input[type="range"] { width: 140px; accent-color: var(--amber); }
+      .handoff[data-state="typing"] .state-dot { background: var(--ink); }
+      .pause-monitor {
+        flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 5px 18px;
+        padding-top: 10px; border-top: 1px dashed var(--line);
+        font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums;
+      }
+      .pause-monitor b { color: var(--ink); font-weight: 500; }
+      .pause-monitor #pmState { color: var(--amber); }
+      .pause-monitor #paceMachine b { color: var(--lime); }
+      .pause-monitor #paceNext { color: var(--dim); }
+      #autoToggle[aria-pressed="true"] { border-color: var(--lime-dim); color: var(--lime); }
+
+      .grid { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; align-items: start; }
+      @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+
+      .card {
+        border: 1px solid var(--line); border-radius: 12px;
+        background: var(--panel); padding: 14px;
+      }
+      .card h2 {
+        margin: 0 0 10px; font-size: 11.5px; font-weight: 500;
+        letter-spacing: 0.14em; text-transform: uppercase; color: var(--faint);
+      }
+
+      /* ---- typing ---- */
+      #type {
+        width: 100%; min-height: 118px; max-height: 228px; overflow-y: auto;
+        background: #090b0d; color: var(--ink);
+        border: 1px solid var(--line); border-radius: 8px;
+        padding: 13px 14px;
+        font: 500 19px/1.55 "IBM Plex Mono", ui-monospace, monospace;
+        caret-color: var(--lime);
+        outline: none;
+        white-space: pre-wrap; overflow-wrap: anywhere;
+      }
+      #type.empty::before {
+        content: attr(data-placeholder);
+        color: var(--faint); font-weight: 400; pointer-events: none;
+      }
+      #type .sym.machine {
+        color: var(--lime); background: rgba(166,227,107,0.11);
+        box-shadow: inset 0 -1px 0 rgba(166,227,107,0.45); border-radius: 2px;
+      }
+      #type .sym.machine.provisional {
+        background: rgba(166,227,107,0.05); box-shadow: none;
+        text-decoration: underline dotted rgba(166,227,107,0.75); text-underline-offset: 4px;
+      }
+      #type .sym.user.confirmed {
+        background: rgba(166,227,107,0.20);
+        box-shadow: inset 0 -2px 0 var(--lime); border-radius: 2px;
+      }
+      #type:focus { border-color: var(--lime); box-shadow: 0 0 0 1px var(--lime), 0 0 22px rgba(166,227,107,0.08); }
+      .focus-note { font-size: 12px; color: var(--faint); margin: 7px 2px 0; }
+      .focus-note.on { color: var(--lime); }
+
+      .pad { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+      .pad .row { display: flex; gap: 6px; justify-content: center; }
+      .key {
+        flex: 1 1 0; max-width: 58px; min-height: 42px;
+        background: var(--panel2); color: var(--dim);
+        border: 1px solid var(--line); border-radius: 7px;
+        font: 500 15px "IBM Plex Mono", ui-monospace, monospace;
+        cursor: pointer; padding: 0;
+        transition: background 0.35s, color 0.35s, border-color 0.35s;
+        -webkit-tap-highlight-color: transparent;
+        touch-action: manipulation;
+      }
+      .key:hover { color: var(--ink); border-color: var(--faint); }
+      .key.space { max-width: 260px; flex: 4 1 0; font-size: 12px; letter-spacing: 0.1em; }
+      .key.backspace { max-width: 92px; flex: 1.4 1 0; font-size: 17px; }
+      .key.hit { background: var(--lime-dim); color: #dff5c8; border-color: var(--lime); transition: none; }
+      .key.miss { background: #4a2b24; color: #f5cdbf; border-color: var(--red); transition: none; }
+      .key.predicted { border-color: var(--lime-dim); color: var(--lime); }
+      .key { position: relative; }
+      .key .alt {
+        position: absolute; top: 2px; right: 5px;
+        font-size: 9.5px; font-weight: 400; color: var(--faint); pointer-events: none;
+      }
+      .key.shift { max-width: 76px; flex: 1.3 1 0; font-size: 17px; }
+      .key.shift.on { background: #24304a; color: #c9dbfb; border-color: var(--blue); }
+      .key.layer { max-width: 76px; flex: 1.3 1 0; font-size: 12.5px; }
+      .shift-head {
+        margin-top: 12px; padding: 9px 12px;
+        background: #090b0d; border: 1px solid var(--line); border-radius: 8px;
+      }
+      .shift-row {
+        display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
+        font-size: 12px; color: var(--dim);
+      }
+      .shift-row b { color: var(--blue); font-size: 20px; font-variant-numeric: tabular-nums; }
+      .shift-bar { margin-top: 6px; }
+      .shift-bar i { background: var(--blue); }
+      #shiftState { margin: 7px 0 0; font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+      /* ---- predictions ---- */
+      .preds { display: flex; flex-direction: column; gap: 7px; }
+      .pred { display: grid; grid-template-columns: 44px 1fr 58px; align-items: center; gap: 10px; }
+      .pred .glyph {
+        height: 40px; display: grid; place-items: center;
+        background: #090b0d; border: 1px solid var(--line); border-radius: 7px;
+        font-size: 18px; font-weight: 700;
+      }
+      .pred:first-child .glyph { border-color: var(--lime); color: var(--lime); }
+      .pred .glyph.small { font-size: 10px; font-weight: 500; letter-spacing: 0.06em; }
+      .bar { position: relative; height: 12px; background: #090b0d; border: 1px solid var(--line); border-radius: 6px; }
+      .bar i { display: block; height: 100%; max-width: 100%; background: var(--lime); border-radius: 6px; transition: width 0.12s ease-out; }
+      .bar .threshold-tick {
+        position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px;
+        background: var(--amber); border-radius: 2px; pointer-events: none;
+      }
+      .pred-legend { font-size: 11px; color: var(--faint); margin: 8px 2px 0; }
+      .pred-legend .tick { color: var(--amber); }
+      .pred:not(:first-child) .bar i { background: #5d7d45; }
+      .pred .pct { text-align: right; font-variant-numeric: tabular-nums; color: var(--dim); font-size: 13.5px; }
+      .pred:first-child .pct { color: var(--lime); }
+
+      .landed {
+        margin-top: 12px; min-height: 46px;
+        display: flex; align-items: center; gap: 10px;
+        padding: 7px 10px; border: 1px dashed var(--line); border-radius: 8px;
+        font-size: 12.5px; color: var(--dim);
+      }
+      .landed .glyph {
+        min-width: 34px; height: 32px; padding: 0 6px; display: grid; place-items: center; flex: 0 0 auto;
+        border-radius: 6px; font-size: 16px; font-weight: 700;
+        background: #090b0d; border: 1px solid var(--line); color: var(--ink);
+      }
+      .landed .glyph.small { font-size: 10px; font-weight: 500; }
+      .landed.good { border-color: var(--lime-dim); }
+      .landed.good .glyph { border-color: var(--lime); color: var(--lime); }
+      .landed b { color: var(--ink); font-weight: 500; }
+
+      .score { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+      .score .cell { background: #090b0d; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+      .score .num { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; }
+      .score .lab { font-size: 11px; color: var(--faint); line-height: 1.4; margin-top: 2px; }
+      #accNum { color: var(--lime); }
+
+      /* ---- pause / tempo ---- */
+      .tempo { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-top: 14px; }
+      @media (max-width: 760px) { .tempo { grid-template-columns: 1fr; } }
+      .clock-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+      @media (max-width: 560px) { .clock-row { grid-template-columns: 1fr 1fr; } }
+      .clock-row .cell { background: #090b0d; border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; }
+      .clock-row .num { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; white-space: nowrap; }
+      .clock-row .lab { font-size: 11px; color: var(--faint); line-height: 1.4; margin-top: 2px; }
+      #pKeyNum { color: var(--amber); }
+      #symConfNum { color: var(--lime); }
+      #pauseCurve { width: 100%; height: 128px; display: block; margin-top: 10px; background: #090b0d; border: 1px solid var(--line); border-radius: 8px; }
+      .rhythm-rows { font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+      .rhythm-rows div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+      .rhythm-rows div:last-child { border-bottom: none; }
+      .rhythm-rows b { color: var(--ink); font-weight: 500; text-align: right; }
+      .rhythm-rows .due b { color: var(--amber); }
+      #hist { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; align-items: end; height: 74px; margin-top: 12px; }
+      #hist .bin { display: flex; flex-direction: column; justify-content: flex-end; height: 100%; gap: 4px; }
+      #hist .bin i { display: block; background: #5d7d45; border-radius: 3px 3px 0 0; min-height: 2px; }
+      #hist .bin span { font-size: 9.5px; color: var(--faint); text-align: center; line-height: 1.2; }
+
+      /* ---- brain strip + loss ---- */
+      .lower { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-top: 14px; }
+      @media (max-width: 760px) { .lower { grid-template-columns: 1fr; } }
+      #hidden { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; }
+      #hidden i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a1f26; }
+      .legend { font-size: 11.5px; color: var(--faint); margin-top: 9px; }
+      .legend .p { color: var(--lime); } .legend .n { color: var(--blue); }
+      #loss { width: 100%; height: 118px; display: block; background: #090b0d; border: 1px solid var(--line); border-radius: 8px; }
+
+      /* ---- controls ---- */
+      .controls {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
+        margin-top: 14px; padding: 12px 14px;
+        border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+      }
+      .controls label { font-size: 12.5px; color: var(--dim); display: flex; align-items: center; gap: 10px; min-height: 40px; }
+      .controls output { color: var(--ink); font-variant-numeric: tabular-nums; min-width: 38px; }
+      input[type="range"] { width: 160px; accent-color: var(--lime); min-height: 40px; }
+      .btn {
+        min-height: 40px; padding: 0 16px; cursor: pointer;
+        background: var(--panel2); color: var(--ink);
+        border: 1px solid var(--line); border-radius: 8px;
+        font: 500 13px "IBM Plex Mono", ui-monospace, monospace;
+      }
+      .btn:hover { border-color: var(--faint); }
+      .btn[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+
+      /* ---- plain language ---- */
+      .about { margin-top: 14px; }
+      .about p { margin: 0 0 10px; font-size: 13.5px; color: var(--dim); max-width: 76ch; }
+      .about p:last-child { margin-bottom: 0; }
+      .about b { color: var(--ink); font-weight: 500; }
+      .about .counts {
+        display: flex; flex-wrap: wrap; gap: 6px 22px;
+        font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums;
+        padding: 10px 12px; margin-bottom: 12px;
+        background: #090b0d; border: 1px solid var(--line); border-radius: 8px;
+      }
+      .about .counts b { color: var(--lime); }
+      @media (max-width: 560px) {
+        main { padding: 12px 8px 36px; }
+        .card { padding: 12px 10px; }
+        .pad { margin-left: -4px; margin-right: -4px; gap: 5px; }
+        .pad .row { gap: 3px; }
+        .key { min-height: 46px; }
+        .threshold-control { width: 100%; }
+        .threshold-control input[type="range"] { flex: 1; width: auto; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bar i, .key { transition: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="strip" aria-label="Cycle status">
+        <span><span class="pulse" id="pulse"></span><span class="live" id="stateWord">learning</span></span>
+        <span>cycle <b id="stCycle">0</b></span>
+        <span><b id="stMs">—</b> ms/cycle</span>
+        <span>user keys <b id="stKeys">0</b></span>
+        <span>machine keys <b id="stMachine">0</b></span>
+        <span>Δweights this cycle <b id="stDelta">0</b></span>
+        <span>last key update <b id="stKeyDelta">—</b></span>
+      </div>
+
+      <p class="lede">
+        Type — shift, capitals, digits, symbols and all. It learns <em>when</em> as well as <em>what</em>, and forgets while you pause.
+        <span class="dim">Try <b>Lauren. Lauren. Lauren.</b> in a steady rhythm, then stop, and watch the blue shift head spike after the period and space. While your keys are arriving it keeps its hands off; only a real pause lets it speak. Green symbols are the machine's, dotted while provisional — type or backspace anytime and you win. Once a pause gives it the floor, it types each transition at the interval <em>you</em> take for that transition — ␣→L with the shift reach in it is not ␣→l.</span>
+      </p>
+
+      <section class="handoff" id="handoff" data-state="waiting" aria-label="Auto-insert handoff">
+        <div class="handoff-main">
+          <span class="state-dot" aria-hidden="true"></span>
+          <div>
+            <div id="handoffState" aria-live="polite">WAITING FOR YOU</div>
+            <div id="handoffDetail">top confidence 2.1% · inserts above 85% · your cue</div>
+          </div>
+        </div>
+        <div class="handoff-counts" aria-label="Symbols in the text">
+          <span>in text: you <b id="userCount">0</b></span>
+          <span class="machine-count">machine <b id="machineCount">0</b></span>
+          <span>rejected <b id="rejectedCount">0</b></span>
+          <span>your beat <b id="paceNum">260 ms</b></span>
+        </div>
+        <label class="threshold-control">insert above
+          <input type="range" id="threshold" min="0.50" max="0.99" step="0.01" value="0.85" />
+          <output id="thresholdOut">85%</output>
+        </label>
+        <label class="threshold-control">pause caution
+          <input type="range" id="caution" min="1.5" max="3" step="0.1" value="1.8" />
+          <output id="cautionOut">1.8×</output>
+        </label>
+        <label class="threshold-control">pace match
+          <input type="range" id="pace" min="0.8" max="1.2" step="0.01" value="1" />
+          <output id="paceOut">1.00×</output>
+        </label>
+        <button class="btn" id="autoToggle" aria-pressed="true">Auto-insert on</button>
+        <div class="pause-monitor" aria-label="Pause monitor">
+          <span><b>pause monitor</b></span>
+          <span>since your last key <b id="pmSince">—</b></span>
+          <span>may speak after <b id="pmNeed">—</b></span>
+          <span id="pmPeak">timing head —</span>
+          <span>state <b id="pmState">waiting</b></span>
+        </div>
+        <div class="pause-monitor" aria-label="Pace parity">
+          <span><b>pace parity</b></span>
+          <span id="paceYou">you —</span>
+          <span id="paceMachine">machine —</span>
+          <span id="paceNext">next transition —</span>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card">
+          <h2>Shared sequence — white is you, green is machine</h2>
+          <div id="type" class="empty" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="click here and type — shift, capitals, digits, symbols" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Shared typing area. Letters, capitals, digits, symbols and space feed the network, and the shift key is sensed while held. Green symbols were inserted by the machine."></div>
+          <p class="focus-note" id="focusNote">keyboard not connected — click the box</p>
+          <div class="pad" id="pad" aria-label="On-screen keys"></div>
+        </section>
+
+        <section class="card">
+          <h2>Predicted next key</h2>
+          <div class="preds" id="preds"></div>
+          <p class="pred-legend"><span class="tick">|</span> amber tick = insert threshold. The top bar has to cross it before the machine touches the text. Each bar is base key × shift-condition — P(L) = P(l-key) × P(shifted).</p>
+          <div class="shift-head" aria-label="Shift head">
+            <div class="shift-row"><span>⇧ shift head — P(shifted next)</span><b id="shiftPct">12.0%</b></div>
+            <div class="bar shift-bar"><i id="shiftBar" style="width:12%"></i></div>
+            <p id="shiftState">shift not held · no shift gesture measured yet</p>
+          </div>
+          <div class="landed" id="landed"><span>No key yet. The first prediction is a newborn's guess.</span></div>
+          <div class="score">
+            <div class="cell">
+              <div class="num" id="accNum">—</div>
+              <div class="lab">top guess right, last 50 user keys<br />chance is 1.1% (1 in 95)</div>
+            </div>
+            <div class="cell">
+              <div class="num" id="lossNum">—</div>
+              <div class="lab">surprise on the last user key (loss)<br />guessing blind ≈ 4.55</div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="tempo">
+        <section class="card">
+          <h2>The pause, live — time is an input every cycle</h2>
+          <div class="clock-row">
+            <div class="cell">
+              <div class="num" id="pauseClock">—</div>
+              <div class="lab">pause clock<br />since the last symbol</div>
+            </div>
+            <div class="cell">
+              <div class="num" id="pKeyNum">—</div>
+              <div class="lab">P(you type this cycle)<br />the click neuron, grown up</div>
+            </div>
+            <div class="cell">
+              <div class="num" id="symConfNum">2.1%</div>
+              <div class="lab">next-symbol confidence<br /><span id="symConfGlyph">top guess space</span></div>
+            </div>
+            <div class="cell">
+              <div class="num" id="memoryNum">—</div>
+              <div class="lab">memory left<br />median half-life 0.54 s</div>
+            </div>
+          </div>
+          <canvas id="pauseCurve" aria-label="Curve of next-symbol confidence and probability of a key across the current pause, from zero to three seconds"></canvas>
+          <p class="legend"><span class="p">green = symbol confidence</span> as the hidden state decays · <span style="color:var(--amber)">amber = P(you type this cycle)</span> · grey line = your beat, amber line = the earliest it may speak (a real pause, well past the beat, timing head already falling) — or, once it has the floor, your learned interval for the transition coming up · dot = now.</p>
+        </section>
+        <section class="card">
+          <h2>Your learned rhythm</h2>
+          <div class="rhythm-rows">
+            <div class="due"><span>your beat, this context</span><b id="dueRow">260 ms (default)</b></div>
+            <div><span>median pause, all keys</span><b id="medAll">—</b></div>
+            <div><span>mid-word</span><b id="medMid">—</b></div>
+            <div><span>after a space</span><b id="medSpace">—</b></div>
+            <div><span>pauses measured</span><b id="pauseCount">0</b></div>
+          </div>
+          <div id="hist" aria-label="Distribution of your measured pauses"></div>
+          <p class="legend">Every pause before one of your keys is a training datum — measured, never assumed. Your beat sets the pause threshold: no key for the caution multiple of that beat (350 ms at the very least), and the timing head peaked and falling, before the machine may begin. That caution is only for the <em>first</em> symbol: every uninterrupted interval is also filed under its exact transition (l→a is not r→e, and ␣→L is not ␣→l), and once the machine has the floor it spends those learned intervals one digraph at a time, with no floor under them but the screen's own refresh.</p>
+        </section>
+      </div>
+
+      <div class="lower">
+        <section class="card">
+          <h2>Hidden layer — 64 units of memory</h2>
+          <div id="hidden" aria-hidden="true"></div>
+          <p class="legend">This glow pattern <em>is</em> everything it remembers about what you just typed — and it fades in real time. Top-left units forget in ~0.1 s, bottom-right hold ~5 s. Pause three seconds and watch it go dark, fast units first. <span class="p">green = firing positive</span>, <span class="n">blue = negative</span>.</p>
+        </section>
+        <section class="card">
+          <h2>Surprise, user key by user key</h2>
+          <canvas id="loss" aria-label="Scrolling graph of prediction loss per user keystroke"></canvas>
+          <p class="legend">Machine insertions are left out, so it can't flatter itself. Dashed line = blind guessing.</p>
+        </section>
+      </div>
+
+      <div class="controls">
+        <label>learning rate
+          <input type="range" id="lr" min="0.02" max="0.80" step="0.01" value="0.20" />
+          <output id="lrOut">0.20</output>
+        </label>
+        <button class="btn" id="freeze" aria-pressed="false">Freeze learning</button>
+        <button class="btn" id="reset">Reset brain</button>
+      </div>
+
+      <section class="card about">
+        <h2>What this actually is</h2>
+        <div class="counts">
+          <span><b>95</b> symbols = 48 keys × shift</span>
+          <span><b>58</b> inputs (key + shift + lead + 8 pause)</span>
+          <span><b>64</b> hidden units, τ 0.12–5 s</span>
+          <span><b>48 + 1 + 1</b> outputs (key + shift + when)</span>
+          <span><b>11,252</b> weights + a cadence table</span>
+        </div>
+        <p><b>The machine.</b> A recurrent neural network with liquid time constants — the click neuron grown a memory, and a clock. Each key goes in as a one-hot signal for its <em>physical</em> key, a shifted bit, how long shift was held before it landed, and eight pause-tuned units encoding how long you waited. The 64 hidden units mix that with their own previous state, but that state is never frozen: every cycle it decays toward baseline, fast units forgetting in about a tenth of a second, slow units holding several seconds (median half-life 0.54&nbsp;s). So a pause is not dead air — confidence rises and falls during it, and after a long silence the predictions flatten toward your base rates because the context has genuinely drained away.</p>
+        <p><b>Shift is a state, not a symbol — so the heads are hierarchical.</b> 95 symbols never become a flat 95-way guess. A base head gives 48 probabilities for the physical key, and a separate shift head gives P(shifted&nbsp;|&nbsp;context), both read off the same decaying state; a symbol's probability is the product, P(L) = P(l-key) × P(shifted), P(l) = P(l-key) × (1 − P(shifted)), and space, having no shifted twin, keeps its whole base probability. This is what makes rare keys learnable: capitals are maybe 2% of your keystrokes, but every l you ever type trains the l-key, and the small shift head only has to learn <em>when</em> you shift — after a period and space it spikes, mid-word it sits near zero, and its loss counts triple so it gets decisive fast instead of capping every symbol under the insert threshold. The known combinations cost no training data at all: shift+1&nbsp;=&nbsp;!, shift+/&nbsp;=&nbsp;?, shift+'&nbsp;=&nbsp;" are a layout table, facts about the keyboard, and physical keys are read by code through that table. A symbol like ! is then the 1-key arriving shifted — the network learns that you reach for it there, not what shift does to 1.</p>
+        <p><b>What and when.</b> The base and shift heads are graded at the moment your key actually lands — on the decayed state, not the fresh one — so timing is inside the loss, not beside it. The timing head is the original click neuron: sixteen delay-tuned units over time-since-last-key, a second set that only fires after a space, the hidden state itself, the full 95-symbol distribution, and shift held right now with how long it has been held — so <em>when</em> it expects a key depends on <em>what</em> key is coming, and a hand already on shift is known to it the cycle it happens, not when the capital arrives. The shift press is a timed gesture, not free: shift-down to key is measured every time, fed in with the key, and its median is shown under the shift head. It trains on every cycle, key or no key, one bit at a time, and on the cycle your key lands it is graded at the exact interval that key ended. Type steady and that probability learns to climb as your interval comes due; pause after a space and it expects a different beat than mid-word.</p>
+        <p><b>The update rule.</b> Every screen refresh — roughly every 16&nbsp;ms — is one cycle. The state decays by the real elapsed time, the timing head takes a gradient step on key/no-key, and when one of <em>your</em> keys lands its base-key and shift errors are pushed backward through the last 8 steps, through the decays too — steps the machine filled in carry no target and no lesson. Every pause before one of your keys is recorded as a datum: the medians and distribution above are measured from your hands, not assumed. Pasted text is fed at a nominal 200&nbsp;ms and never trains the rhythm — a paste is not a tempo.</p>
+        <p><b>The handoff — it waits for an actual pause.</b> Reaching your median beat is not a pause; half your keys arrive later than the median, so inserting there meant cutting in mid-word and doubling letters. Now, while your keys are arriving, insertion is fully inhibited — TYPING, HANDS OFF. The machine may only <em>begin</em> after no key from you for at least the caution multiple of your learned beat for that context (1.8× by default, 350&nbsp;ms minimum) <em>and</em> the timing head's P(you type this cycle) has peaked and is falling: you are overdue, not merely due. Any key from you stops it instantly. But the caution ends at the first symbol — it used to leak into the whole run as one clamped, metronome pace slower than your hands, and that was the bug.</p>
+        <p><b>Cadence is learned jointly with the sequence.</b> Every uninterrupted interval between two of your keys is attributed to its exact transition — prev symbol to next symbol — and kept as a running median of your last 24 times through that digraph. Once a real pause gives the machine the floor, each following symbol is inserted after <em>your</em> learned interval for that specific transition: a digraph you roll through in 85&nbsp;ms gets 85&nbsp;ms, one you reach for in 190&nbsp;ms gets 190. Transitions are symbols, not keys, so ␣→L keeps the shift reach inside its own interval, distinct from ␣→l — and when the machine inserts a capital or a symbol it is one symbol at that learned interval, entering the network shifted, with your median shift lead, so the state after its capital looks like the state after yours. A transition you have never typed falls back to your mid-word or after-space cadence, then your overall cadence. There is no 200&nbsp;ms clamp anymore; the only floor is the screen refresh itself, and the gate fires half a cycle early so frame quantization doesn't shave your speed. Intervals over 1.5&nbsp;s are pauses, not cadence, and never enter the table. The pace-match slider sits at 1.00× — exactly you — and the parity strip shows your median interval and wpm beside the machine's in-run ones, plus the learned interval for the transition coming up and your recent actual times through it. Honestly stated, this cadence memory is an explicit table of medians beside the network, not hidden in its weights; the network's own timing head is the part that learns when in its weights, and the table is what lets the output move at the speed of your hands.</p>
+        <p><b>Machine symbols are provisional, never ground truth.</b> A green dotted symbol is not trained on — the network never learns from its own guesses. If you type the same character it just inserted within 600&nbsp;ms, the two merge into one symbol, yours, and it trains as your key, so an anticipated letter can't become a double. If you type a different character right after and that key fits the sequence <em>before</em> the machine symbol far better than the one after it, the premature symbol is rewound first and your key trains on the clean sequence. Continuing past machine symbols, or leaving them alone, confirms them; backspacing one still rewinds it and sends a negative signal through the hierarchy — rejecting a machine L teaches "not shifted here" as well as "not this key". Training only ever uses your keys as targets, in a sequence with nothing unconfirmed in it.</p>
+        <p><b>The honest limits.</b> It learns <em>your sequences and your tempo</em> — repeated words, habits, the beat of your hands here — not language. Its memory is a few keys and a few seconds deep, teaching it one phrase partly erases another, and a long machine run teaches the timing head that you have gone quiet. That's not a flaw in the demo; that <em>is</em> what 11,252 weights can hold. A symbol you type once in a while, in a context it has never seen, it will not offer you — the hierarchy makes capitals and punctuation learnable from repetition, not known in advance. Nothing is saved: reset or reload and the brain is gone.</p>
+      </section>
+    </main>
+
+    <script>
+      "use strict";
+      /* ============================================================
+         Sequence Neuron — a tiny recurrent network that retrains
+         every cycle (~16 ms, one screen refresh), where TIME is a
+         first-class input, not a side feature. Shift, capitals,
+         digits, and symbols are in, hierarchically.
+
+         Vocab   95 symbols, but never a flat 95-way guess: 48
+                 physical base keys (a-z, 1-0, space, ` - = [ ] \ ; ' , . /)
+                 times a shift state. The layout table below says
+                 shift+1 = ! and shift+/ = ? — facts, so no training
+                 data is spent learning them.
+         Input   58 : one-hot base key (48) + shifted bit + shift-lead
+                 (how long shift was held before the key — the shift
+                 press is a timed gesture, not free) + 8 pause units.
+                 Shift HELD is also a live bit into the timing head
+                 every cycle, with how long it has been held.
+         Hidden  64 : tanh, recurrent, LIQUID — every unit decays
+                      toward baseline with its own time constant,
+                      tau 120 ms (fast) to 5 s (slow). The state is
+                      never frozen between keys; a pause drains it.
+         Outputs    : HIERARCHICAL. A 48-way base head (which key) and
+                      a shift head, P(shifted | context), read off the
+                      same decayed state. A symbol's probability is
+                      base x shift-condition: P(L) = P(l-key) x
+                      P(shifted), P(l) = P(l-key) x (1 - P(shifted)).
+                      Capitals are ~2% of keystrokes, so a flat head
+                      would starve; this way the base letter learns
+                      from every l, and the shift head only has to
+                      learn WHEN you shift — after a period and space
+                      it should spike, mid-word near zero.
+                      + 1 timing head (WHEN: P(you type this cycle)),
+                      the click neuron — 16 delay units, 16 more that
+                      only fire after a space, + the hidden state
+                      + the full 95-symbol distribution + shift held,
+                      so WHEN depends on WHAT is coming, shift and all.
+         Cadence      a per-digraph table beside the net: every
+                      uninterrupted user interval, filed under its
+                      exact prev->next SYMBOL transition as a running
+                      median. Space->L (shift reach and all) is its own
+                      interval, distinct from space->l. The pause gate
+                      guards only the first machine symbol; after that
+                      the machine spends YOUR learned interval for each
+                      transition, unclamped. A capital or symbol the
+                      machine inserts is ONE symbol at that interval.
+         Weights    : 64*58 + 64*64 + 64 + 48*64 + 48 + 65 + 195
+                      = 11,252
+
+         Every cycle: state decays by real elapsed time, timing head
+         trains on key/no-key, insertion gates are checked. A key
+         landing also backprops base + shift error through the last
+         8 keys AND through the decays between them.
+         ============================================================ */
+      var H = 64;                            // hidden units
+      var BPTT = 8;                          // steps of backprop through time
+      var PASSES = 3;                        // gradient passes per key
+      var DECAY = 0.00002;                   // idle-cycle weight regularization rate
+      /* The layout table. 48 physical base keys, and what shift does
+         to each, aligned character for character: shift+1 = !,
+         shift+/ = ?, shift+' = ", shift+space = space. Known
+         combinations are facts about the keyboard, so they live in
+         a table, not in the weights. */
+      var BASE_CHARS    = "abcdefghijklmnopqrstuvwxyz1234567890 `-=[]\\;',./";
+      var SHIFTED_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ!@#$%^&*() ~_+{}|:\"<>?";
+      var VB = BASE_CHARS.length;            // 48 base keys
+      var SPACE_BASE = BASE_CHARS.indexOf(" ");
+      var SYMBOLS = [], SYM_INDEX = {};
+      for (var bi = 0; bi < VB; bi++) {
+        SYM_INDEX[bi + ":0"] = SYMBOLS.length;
+        SYMBOLS.push({ ch: BASE_CHARS[bi], base: bi, shift: 0 });
+        if (SHIFTED_CHARS[bi] !== BASE_CHARS[bi]) {
+          SYM_INDEX[bi + ":1"] = SYMBOLS.length;
+          SYMBOLS.push({ ch: SHIFTED_CHARS[bi], base: bi, shift: 1 });
+        }
+      }
+      var V = SYMBOLS.length;                // 95 symbols: 47 keys x 2 + space
+      var KEYS = SYMBOLS.map(function (x) { return x.ch; }).join("");
+      var SPACE = KEYS.indexOf(" ");
+      function symbolIndex(base, shifted) {
+        var k = SYM_INDEX[base + ":" + (shifted ? 1 : 0)];
+        return k === undefined ? SYM_INDEX[base + ":0"] : k;
+      }
+      /* Inputs: 48 base one-hot + shifted + shift-lead + 8 pause. */
+      var SHIFT_IN = VB, LEAD_IN = VB + 1, PAUSE_IN = VB + 2, I = VB + 10;
+      /* The shift head's loss counts triple. Shifted keys are rare,
+         and its whole job is to be decisive about context — a timid
+         P(shifted) near a half would cap every symbol, capital and
+         lowercase alike, under the insert threshold. */
+      var SHIFT_LOSS_W = 3;
+      var CHANCE_LOSS = Math.log(V);         // 4.554 — blind guessing, 1 in 95
+      /* Shift, live: a real key held down, or the on-screen toggle.
+         shiftDownAt is when the gesture started, so the lead time
+         before the key it modifies is measured, never assumed. */
+      var physicalShift = false, touchShift = false, shiftDownAt = null;
+      var shiftLeads = [];                   // measured shift-press -> key times
+      function shiftIsHeld() { return physicalShift || touchShift; }
+      function leadFeature(ms, shifted) {
+        return (shifted && ms > 0) ? Math.min(1, Math.log1p(ms) / Math.log1p(600)) : 0;
+      }
+
+      /* Liquid time constants: unit 0 forgets in ~120 ms, unit 63
+         holds ~5 s, log-spaced between. Median half-life ~0.54 s. */
+      var TAUS = [];
+      for (var ti = 0; ti < H; ti++) TAUS.push(120 * Math.pow(5000 / 120, ti / (H - 1)));
+      function logCenters(lo, hi, n) {
+        var c = [];
+        for (var i = 0; i < n; i++) c.push(Math.exp(Math.log(lo) + i * (Math.log(hi) - Math.log(lo)) / (n - 1)));
+        return c;
+      }
+      var PAUSE_CENTERS = logCenters(50, 4000, 8);    // pause units fed in with a key
+      var DELAY_CENTERS = logCenters(40, 5000, 16);   // timing head delay units
+      function rbfLog(tMs, centers, sigma) {
+        var lt = Math.log(Math.max(10, Math.min(8000, tMs)));
+        return centers.map(function (c) {
+          var d = (lt - Math.log(c)) / sigma;
+          return Math.exp(-0.5 * d * d);
+        });
+      }
+      function pauseFeatures(ms) { return rbfLog(ms, PAUSE_CENTERS, 0.55); }
+      /* The forgetting itself: each unit eases toward baseline (0)
+         at its own rate for exactly as long as the pause has lasted. */
+      function decayState(hh, ms) {
+        if (!ms || ms <= 0) return hh.slice();
+        return hh.map(function (v, i) { return v * Math.exp(-ms / TAUS[i]); });
+      }
+
+      /* ---------- small deterministic RNG, so reset is a true newborn ---------- */
+      var seed = 1;
+      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
+      function mat(r, c, s) {
+        var m = [];
+        for (var i = 0; i < r; i++) { var row = []; for (var j = 0; j < c; j++) row.push((rnd() * 2 - 1) * s); m.push(row); }
+        return m;
+      }
+      function zeros(r, c) {
+        var m = [];
+        for (var i = 0; i < r; i++) m.push(new Array(c).fill(0));
+        return m;
+      }
+
+      /* ---------- the brain ---------- */
+      var Wxh, Whh, Why, bh, by;   // base-key network weights
+      var Wshift, bShift;           // shift head: P(shifted | context)
+      var timingW, timingB;         // timing head: 194 weights + bias
+      var h;                        // hidden state as of the last symbol (raw, undecayed)
+      var steps;                    // {input, pauseMs, hPrev, h, target, targetPauseMs, source}
+
+      function initBrain() {
+        seed = 1234567;
+        Wxh = mat(H, I, 0.30);
+        Whh = mat(H, H, 0.12);
+        Why = mat(VB, H, 0.12);
+        bh = new Array(H).fill(0);
+        by = new Array(VB).fill(0);
+        Wshift = [];
+        for (var si = 0; si < H; si++) Wshift.push((rnd() * 2 - 1) * 0.12);
+        bShift = -2;                // newborn prior: ~12% of keys shifted, context to learn
+        timingW = new Array(194).fill(0);
+        timingB = -3;               // newborn guess: ~5% per cycle, a key every ~340 ms
+        h = new Array(H).fill(0);
+        steps = [];
+      }
+
+      /* hPrev arrives ALREADY decayed by the pause — forgetting
+         happens before the new key is mixed in, every time. */
+      function forwardStep(input, pauseMs, hPrev, shiftLeadMs) {
+        var sym = SYMBOLS[input];
+        var pf = pauseFeatures(pauseMs);
+        var out = new Array(H);
+        for (var i = 0; i < H; i++) {
+          var s = bh[i] + Wxh[i][sym.base] +
+            Wxh[i][SHIFT_IN] * sym.shift +
+            Wxh[i][LEAD_IN] * leadFeature(shiftLeadMs || 0, sym.shift);
+          for (var q = 0; q < 8; q++) s += Wxh[i][PAUSE_IN + q] * pf[q];
+          var row = Whh[i];
+          for (var j = 0; j < H; j++) s += row[j] * hPrev[j];
+          out[i] = Math.tanh(s);
+        }
+        return out;
+      }
+
+      /* ---------- timing head: P(you type this cycle) ---------- */
+      function timingFeatures(tMs, afterSpace, hLive, pred) {
+        var d = rbfLog(tMs, DELAY_CENTERS, 0.35);
+        var f = d.slice();
+        d.forEach(function (x) { f.push(afterSpace ? x : 0); });  // after-space beat, its own units
+        f.push(afterSpace ? 1 : 0);
+        hLive.forEach(function (v) { f.push(v * 0.3); });          // sequence context
+        /* WHAT is coming, in full: the symbol head's distribution on
+           this same decayed state. A key the sequence is sure of and
+           a key it is guessing at do not arrive on the same schedule,
+           and l->a does not arrive on r->e's — the timing head can
+           only learn that if the coming symbol is one of its inputs. */
+        (pred || predict(hLive)).forEach(function (pr) { f.push(pr); });
+        /* And shift, held right now, plus how long it has been held:
+           a hand already on shift is a hand about to land a capital
+           or a symbol, and the timing head gets to know it the cycle
+           it happens, not when the key arrives. */
+        f.push(shiftIsHeld() ? 1 : 0);
+        f.push(shiftIsHeld() && shiftDownAt !== null
+          ? Math.min(1, Math.log1p(Math.max(0, performance.now() - shiftDownAt)) / Math.log1p(800)) : 0);
+        return f;                                                   // 16 + 16 + 1 + 64 + 95 + 2 = 194
+      }
+      function timingP(tMs, afterSpace, hLive, pred) {
+        var f = timingFeatures(tMs, afterSpace, hLive, pred), z = timingB;
+        for (var i = 0; i < f.length; i++) z += timingW[i] * f[i];
+        return 1 / (1 + Math.exp(-z));
+      }
+      /* One cycle, one bit: a user key landed or it didn't. Plain
+         logistic gradient descent, exactly like the click neuron. */
+      function trainTiming(tMs, afterSpace, hLive, y, lr) {
+        var f = timingFeatures(tMs, afterSpace, hLive), z = timingB, i;
+        for (i = 0; i < f.length; i++) z += timingW[i] * f[i];
+        var p = 1 / (1 + Math.exp(-z));
+        var e = (p - y) * lr * 0.5, sq = e * e;
+        for (i = 0; i < f.length; i++) { timingW[i] -= e * f[i]; sq += (e * f[i]) * (e * f[i]); }
+        timingB -= e;
+        return Math.sqrt(sq);
+      }
+
+      /* The two heads, separately: which base key, and whether it
+         arrives shifted. Both read the same decayed hidden state. */
+      function predictParts(hh) {
+        var z = new Array(VB), m = -1e9, i, j;
+        for (i = 0; i < VB; i++) {
+          var s = by[i];
+          for (j = 0; j < H; j++) s += Why[i][j] * hh[j];
+          z[i] = s; if (s > m) m = s;
+        }
+        var t = 0;
+        for (i = 0; i < VB; i++) { z[i] = Math.exp(z[i] - m); t += z[i]; }
+        for (i = 0; i < VB; i++) z[i] /= t;
+        var zs = bShift;
+        for (j = 0; j < H; j++) zs += Wshift[j] * hh[j];
+        return { base: z, pShift: 1 / (1 + Math.exp(-zs)) };
+      }
+      /* Combined, all 95 symbols: base x shift-condition. Space has
+         no shifted twin, so it keeps its whole base probability and
+         the 95 still sum to one. */
+      function predict(hh, parts) {
+        var pt = parts || predictParts(hh);
+        return SYMBOLS.map(function (sym) {
+          if (sym.base === SPACE_BASE) return pt.base[sym.base];
+          return pt.base[sym.base] * (sym.shift ? pt.pShift : 1 - pt.pShift);
+        });
+      }
+
+      /* One training update: truncated BPTT over the last BPTT graded
+         steps, PASSES times. Options can give the newest key extra
+         weight (a user override), or train one context away from a
+         rejected machine symbol. Returns |Δweights| actually applied. */
+      function train(lr, opts) {
+        opts = opts || {};
+        /* A CONTIGUOUS window ending at the last graded step. Steps
+           whose next symbol came from the machine have target null:
+           they are context, never ground truth, and get no gradient
+           of their own — the network must not learn from its guesses. */
+        var win = opts.window;
+        if (!win) {
+          var lastGraded = -1;
+          for (var gi = 0; gi < steps.length; gi++) if (steps[gi].target !== null) lastGraded = gi;
+          win = lastGraded < 0 ? [] : steps.slice(Math.max(0, lastGraded - BPTT + 1), lastGraded + 1);
+        }
+        if (!win.length) return 0;
+        var gradedCount = Math.max(1, win.filter(function (s) { return s.target !== null; }).length +
+          (opts.rejected !== undefined && win[win.length - 1].target === null ? 1 : 0));
+        var passes = opts.passes || PASSES;
+        var latestWeight = opts.latestWeight || 1;
+        var rejected = opts.rejected === undefined ? null : opts.rejected;
+        var moved = 0;
+
+        for (var pass = 0; pass < passes; pass++) {
+          /* Forward, recomputed with current weights — decays and
+             all. The state drains for each measured pause before the
+             key is mixed in, and the prediction is read off the state
+             decayed to the moment the NEXT key actually landed. */
+          var cache = [], hpRaw = win[0].hPrev.slice();
+          win.forEach(function (s, idx) {
+            var hp = decayState(hpRaw, s.pauseMs);
+            var hh = forwardStep(s.input, s.pauseMs, hp, s.shiftLeadMs);
+            var predPause = (idx === win.length - 1 && opts.predPauseMs !== undefined)
+              ? opts.predPauseMs : (s.targetPauseMs || 0);
+            var hPred = decayState(hh, predPause);
+            var parts = predictParts(hPred);
+            cache.push({ s: s, hPrev: hp, h: hh, hPred: hPred, predPause: predPause, parts: parts, p: predict(hPred, parts) });
+            hpRaw = hh;
+          });
+
+          var gWxh = zeros(H, I), gWhh = zeros(H, H), gWhy = zeros(VB, H);
+          var gbh = new Array(H).fill(0), gby = new Array(VB).fill(0);
+          var gWshift = new Array(H).fill(0), gbShift = 0;
+          var dhNext = new Array(H).fill(0);
+          var n = win.length, i, j, t;
+
+          for (t = n - 1; t >= 0; t--) {
+            var c = cache[t];
+            /* Two errors, one state: dy over the 48 base keys, and
+               dShift for the shift head. Every l trains the l-key,
+               capital or not; the shift head alone carries WHEN you
+               reach for shift, so a capital after a period and space
+               is a strong lesson in a small head, not a rare symbol
+               starving in a flat 95-way softmax. */
+            var dy, dShift = 0, shiftScale = SHIFT_LOSS_W;
+            if (rejected !== null && t === n - 1) {
+              /* Loss is -log(1 - p(rejected symbol)), pushed through
+                 the hierarchy: the base key is pushed down in this
+                 context, and the shift head is pushed away from the
+                 shift state that made the mistake — rejecting a
+                 machine L teaches "not shifted here" too. */
+              var rs = SYMBOLS[rejected], pR = c.p[rejected];
+              var fR = pR / Math.max(0.01, 1 - pR);
+              dy = c.parts.base.map(function (prob, idx) {
+                return fR * ((idx === rs.base ? 1 : 0) - prob);
+              });
+              if (rs.base !== SPACE_BASE) {
+                dShift = rs.shift ? fR * (1 - c.parts.pShift) : -fR * c.parts.pShift;
+              }
+              shiftScale = 1;
+            } else if (c.s.target === null) {
+              dy = new Array(VB).fill(0);              // machine symbol followed: no lesson here
+            } else {
+              var ts = SYMBOLS[c.s.target];
+              dy = c.parts.base.slice();
+              dy[ts.base] -= 1;                        // d cross-entropy / d base logits
+              /* Space has no shift state to grade; everything else
+                 grades the shift head on shifted-or-not. */
+              if (ts.base !== SPACE_BASE) dShift = c.parts.pShift - ts.shift;
+            }
+            var weight = t === n - 1 ? latestWeight : 1;
+            for (i = 0; i < VB; i++) dy[i] *= weight / gradedCount;
+            dShift *= weight * shiftScale / gradedCount;
+            /* error lands on the DECAYED state, then flows back
+               through the decay: a unit that had forgotten by the
+               time the key arrived gets almost no blame. */
+            var dh = dhNext.slice(), dhPred = new Array(H).fill(0);
+            for (i = 0; i < VB; i++) {
+              gby[i] += dy[i];
+              for (j = 0; j < H; j++) { gWhy[i][j] += dy[i] * c.hPred[j]; dhPred[j] += Why[i][j] * dy[i]; }
+            }
+            gbShift += dShift;
+            for (j = 0; j < H; j++) { gWshift[j] += dShift * c.hPred[j]; dhPred[j] += Wshift[j] * dShift; }
+            for (j = 0; j < H; j++) dh[j] += dhPred[j] * Math.exp(-c.predPause / TAUS[j]);
+            var pf = pauseFeatures(c.s.pauseMs);
+            var dz = new Array(H);
+            for (i = 0; i < H; i++) {
+              dz[i] = dh[i] * (1 - c.h[i] * c.h[i]);   // through tanh
+              gbh[i] += dz[i];
+              var inSym = SYMBOLS[c.s.input];
+              gWxh[i][inSym.base] += dz[i];
+              gWxh[i][SHIFT_IN] += dz[i] * inSym.shift;
+              gWxh[i][LEAD_IN] += dz[i] * leadFeature(c.s.shiftLeadMs || 0, inSym.shift);
+              for (var q = 0; q < 8; q++) gWxh[i][PAUSE_IN + q] += dz[i] * pf[q];
+              for (j = 0; j < H; j++) gWhh[i][j] += dz[i] * c.hPrev[j];
+            }
+            /* and back through the pause before this key, so credit
+               for a key after a long silence barely reaches what
+               came before the silence. */
+            dhNext = new Array(H).fill(0);
+            for (i = 0; i < H; i++) for (j = 0; j < H; j++) dhNext[j] += Whh[i][j] * dz[i];
+            for (j = 0; j < H; j++) dhNext[j] *= Math.exp(-c.s.pauseMs / TAUS[j]);
+          }
+
+          /* clip the gradient so one weird key can't blow the brain up */
+          var norm = 0;
+          [gWxh, gWhh, gWhy].forEach(function (m) { m.forEach(function (r) { r.forEach(function (x) { norm += x * x; }); }); });
+          gbh.forEach(function (x) { norm += x * x; });
+          gby.forEach(function (x) { norm += x * x; });
+          gWshift.forEach(function (x) { norm += x * x; });
+          norm += gbShift * gbShift;
+          norm = Math.sqrt(norm);
+          var step = lr * (norm > 5 ? 5 / norm : 1);
+          moved += step * norm;
+
+          apply(Wxh, gWxh, step); apply(Whh, gWhh, step); apply(Why, gWhy, step);
+          for (i = 0; i < H; i++) { bh[i] -= step * gbh[i]; Wshift[i] -= step * gWshift[i]; }
+          bShift -= step * gbShift;
+          for (i = 0; i < VB; i++) by[i] -= step * gby[i];
+        }
+
+        /* weights changed, so refresh the remembered hidden states */
+        if (steps.length) {
+          var from = Math.max(0, steps.length - BPTT - 1);
+          var cur = steps[from].hPrev.slice();
+          for (var k = from; k < steps.length; k++) {
+            steps[k].hPrev = cur;
+            cur = forwardStep(steps[k].input, steps[k].pauseMs, decayState(cur, steps[k].pauseMs), steps[k].shiftLeadMs);
+            steps[k].h = cur;
+          }
+          h = cur;
+        }
+        return moved;
+      }
+      function apply(W, G, step) {
+        for (var i = 0; i < W.length; i++) for (var j = 0; j < W[i].length; j++) W[i][j] -= step * G[i][j];
+      }
+
+      /* Idle cycle, symbol side: no new symbol evidence, so just
+         regularization — every weight eases a hair toward zero. (The
+         timing head still trains: no-key IS evidence.) */
+      function decayWeights(lr) {
+        var f = lr * DECAY, sq = 0;
+        [Wxh, Whh, Why].forEach(function (m) {
+          m.forEach(function (r) {
+            for (var j = 0; j < r.length; j++) { sq += r[j] * r[j]; r[j] *= (1 - f); }
+          });
+        });
+        for (var i = 0; i < H; i++) { sq += Wshift[i] * Wshift[i]; Wshift[i] *= (1 - f); }
+        return f * Math.sqrt(sq);
+      }
+
+      /* ---------- page state ---------- */
+      var queue = [];            // user/machine actions waiting for the next cycle
+      var keysSeen = 0, machineSeen = 0, machineRejected = 0, cycles = 0;
+      var keyLog = [];          // {correct, loss} per user key only
+      var stream = [];          // {k, source}, aligned one-to-one with steps
+      var userInText = 0, machineInText = 0;
+      var frozen = false;
+      var lastKeyAt = null;
+      var pauses = [];              // measured user pauses {ms, afterSpace} — the rhythm data
+      var lastKeyDelta = null;
+      var currentPred = null, currentTop = 0, currentConfidence = 1 / V, currentPShift = 0.12;
+      var hLive = new Array(H).fill(0);   // hidden state decayed to THIS moment
+      var livePause = 0, livePKey = 0, liveMemory = 1, armed = false, yielded = false;
+      var autoEnabled = true, awaitingCorrection = false;
+      /* The pause monitor. lastUserAt is YOUR clock, separate from
+         lastKeyAt (the last symbol, whoever typed it): the machine
+         may only begin a run off your clock, never its own. */
+      var lastUserAt = null, machineRun = false;
+      var pausePeakP = 0, pausePeakMs = 0;
+      var liveSinceUser = 0, livePauseNeeded = 468;
+      var livePFalling = false, liveTyping = false, livePauseDetected = false;
+      /* Joint cadence. digraphTimes["11>0"] is every recent interval
+         YOU took from l to a; userCadence is those intervals with
+         their context, for fallback and the parity readout;
+         machineIntervals is what the machine actually spent, in-run
+         continuations only — the first symbol after your pause is
+         your silence, not its speed, so it never counts there. */
+      var digraphTimes = {}, userCadence = [], machineIntervals = [];
+      var overrideUntil = 0;
+
+      var $ = function (id) { return document.getElementById(id); };
+      var typeEl = $("type"), predsEl = $("preds"), landedEl = $("landed");
+      var lrEl = $("lr"), thresholdEl = $("threshold"), cautionEl = $("caution"), paceEl = $("pace");
+
+      function glyph(k) { return k === SPACE ? "space" : KEYS[k]; }
+      /* Symbols include < > & " now, so anything going into innerHTML
+         goes through here first. */
+      function esc(x) {
+        return String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      }
+      function currentShiftLead(k) {
+        return (SYMBOLS[k].shift && shiftDownAt !== null)
+          ? Math.max(0, Math.min(2000, performance.now() - shiftDownAt)) : 0;
+      }
+      function recordShiftLead(k, ms) {
+        if (SYMBOLS[k].shift && ms > 0) {
+          shiftLeads.push(ms);
+          if (shiftLeads.length > 100) shiftLeads.shift();
+        }
+      }
+      function fmtDelta(d) {
+        if (d === null) return "—";
+        if (d === 0) return "0";
+        if (d < 0.001) return d.toExponential(1);
+        return d.toFixed(3);
+      }
+
+      /* ---------- rhythm, live state, and the handoff gates ---------- */
+      function threshold() { return parseFloat(thresholdEl.value); }
+      function median(list) {
+        if (!list.length) return null;
+        var a = list.slice().sort(function (x, y) { return x - y; });
+        return a.length % 2 ? a[(a.length - 1) / 2] : (a[a.length / 2 - 1] + a[a.length / 2]) / 2;
+      }
+      function pauseList(afterSpace) {
+        return pauses.filter(function (p) { return afterSpace === null || p.afterSpace === afterSpace; })
+                     .map(function (p) { return p.ms; });
+      }
+      function lastIsSpace() { return stream.length > 0 && stream[stream.length - 1].k === SPACE; }
+      /* When this pause is DUE: your measured median for this context
+         once there is enough of it, else your overall median, else a
+         plain default. No clamped average, no fixed timer. */
+      function dueInfo() {
+        var sp = lastIsSpace();
+        var ctx = pauseList(sp), all = pauseList(null);
+        if (ctx.length >= 3) return { ms: Math.max(80, median(ctx)), why: sp ? "after-space median" : "mid-word median" };
+        if (all.length >= 3) return { ms: Math.max(80, median(all)), why: "overall median" };
+        return { ms: 260, why: "default" };
+      }
+      function dueMs() { return dueInfo().ms; }
+      function caution() { return parseFloat(cautionEl.value); }
+      /* A REAL pause, not the median. Half of your keys arrive later
+         than your median beat, so speaking at the beat cuts in
+         mid-word — that is exactly how "lauren" became "laurren".
+         The machine may begin only after the caution multiple of
+         your beat (1.8x default, never under 1.5x) and at least
+         350 ms of silence from you. */
+      function pauseNeededMs() { return Math.max(350, dueMs() * caution()); }
+      /* And not forever after: outrun this and it yields rather than
+         barging in on a context that has mostly drained away. */
+      function windowEnd() { return pauseNeededMs() + Math.max(900, dueMs() * 2.5); }
+      /* ---------- joint cadence: the interval belongs to the transition ----------
+         The old code paced a run at one clamped context median — a
+         metronome, and a slow one. Instead, every uninterrupted
+         interval between two of your keys is attributed to its exact
+         prev->next transition. The median of your last 24 times
+         through a digraph resists the odd hesitation without
+         averaging your fast and slow transitions into one beat.
+         Over 1.5 s is a pause, not cadence, and never enters. */
+      function shortGlyph(k) { return k === SPACE ? "␣" : KEYS[k]; }
+      function recordDigraph(prev, k, ms) {
+        if (ms < 15 || ms > 1500) return;
+        var key = prev + ">" + k;
+        var d = digraphTimes[key] || (digraphTimes[key] = { samples: [], n: 0 });
+        d.samples.push(ms);
+        if (d.samples.length > 24) d.samples.shift();
+        d.n++;
+        userCadence.push({ ms: ms, afterSpace: prev === SPACE });
+        if (userCadence.length > 400) userCadence.shift();
+      }
+      function learnedInterval(prev, k) {
+        var d = digraphTimes[prev + ">" + k];
+        if (d && d.samples.length) {
+          return { ms: median(d.samples), why: "this digraph", n: d.n, samples: d.samples.slice() };
+        }
+        var ctx = userCadence.filter(function (c) { return c.afterSpace === (prev === SPACE); })
+                             .map(function (c) { return c.ms; });
+        if (ctx.length >= 3) {
+          return { ms: median(ctx), why: prev === SPACE ? "after-space cadence" : "mid-word cadence",
+                   n: ctx.length, samples: ctx.slice(-6) };
+        }
+        if (userCadence.length >= 3) {
+          var all = userCadence.map(function (c) { return c.ms; });
+          return { ms: median(all), why: "your overall cadence", n: all.length, samples: all.slice(-6) };
+        }
+        return { ms: dueMs(), why: "default beat", n: 0, samples: [] };
+      }
+      function paceMatch() { return parseFloat(paceEl.value); }
+      /* What is coming decides when it lands: the top symbol on the
+         live decayed state, priced at your interval for getting
+         from the last symbol to that one. 1.00x is exactly you. */
+      function nextIntervalInfo() {
+        if (!stream.length) return null;
+        var prev = stream[stream.length - 1].k;
+        var info = learnedInterval(prev, currentTop);
+        info.prev = prev; info.k = currentTop;
+        info.target = info.ms / paceMatch();
+        return info;
+      }
+      /* Once a real pause has let it begin, there is NO clamp under
+         your pace — no 200 ms floor, nothing. A digraph you take in
+         60 ms is typed in 60 ms; the screen refresh is the only
+         grain left, and refreshLive compensates for half of it. */
+      function machinePaceMs() {
+        var info = nextIntervalInfo();
+        return info ? info.target : dueMs();
+      }
+      function resetPausePeak() { pausePeakP = 0; pausePeakMs = 0; }
+
+      /* Advance the lived state to NOW: decay the hidden units by the
+         real pause, re-read both heads off the decayed state. Called
+         every cycle, keys or no keys — this is what makes confidence
+         move during silence. */
+      function refreshLive(now) {
+        livePause = (stream.length && lastKeyAt !== null) ? Math.max(0, now - lastKeyAt) : 0;
+        liveSinceUser = (stream.length && lastUserAt !== null) ? Math.max(0, now - lastUserAt) : 0;
+        livePauseNeeded = pauseNeededMs();
+        hLive = decayState(h, livePause);
+        var raw = 0, left = 0;
+        h.forEach(function (v, i) { raw += v * v; left += hLive[i] * hLive[i]; });
+        liveMemory = raw > 1e-9 ? Math.sqrt(left / raw) : 1;
+        var liveParts = predictParts(hLive);
+        currentPShift = liveParts.pShift;
+        currentPred = predict(hLive, liveParts);
+        currentTop = 0;
+        for (var i = 1; i < V; i++) if (currentPred[i] > currentPred[currentTop]) currentTop = i;
+        currentConfidence = currentPred[currentTop];
+        livePKey = stream.length ? timingP(livePause, lastIsSpace(), hLive, currentPred) : 0;
+        /* Watch the timing head through this pause. You are only
+           OVERDUE once its P(you type this cycle) has peaked and
+           fallen clearly below that peak, and is still falling —
+           a long gap where it still expects you is not permission. */
+        if (stream.length && livePKey > pausePeakP) { pausePeakP = livePKey; pausePeakMs = livePause; }
+        var earlierMs = Math.max(0, livePause - 90);
+        var pEarlier = stream.length ? timingP(earlierMs, lastIsSpace(), decayState(h, earlierMs)) : 0;
+        livePFalling = !!(stream.length && pausePeakP > 0 && livePause > pausePeakMs + 30 &&
+          livePKey <= pausePeakP * 0.92 && livePKey <= pEarlier + 0.003);
+        liveTyping = !!(stream.length && !machineRun && liveSinceUser < livePauseNeeded);
+        livePauseDetected = !!(stream.length && !machineRun &&
+          liveSinceUser >= livePauseNeeded && livePFalling);
+        var canAct = autoEnabled && stream.length && !awaitingCorrection && now >= overrideUntil;
+        var confident = currentConfidence > threshold();
+        /* Beginning a run and continuing one are different gates:
+           beginning needs your real pause; continuing needs only
+           the pace, because the pause was already proven. Any key
+           from you ends the run and the hard gate applies again. */
+        /* In a run, the gate is this transition's learned interval.
+           It fires half a cycle early: insertion can only happen on
+           a refresh, so waiting for the full interval would add
+           half a frame of lateness to every symbol — a small,
+           constant tax that reads as "slower than me". */
+        var cadence = machinePaceMs();
+        var halfCycle = (msAvg || 16.7) / 2;
+        armed = !!(canAct && confident && (machineRun
+          ? (livePause >= cadence - halfCycle &&
+             livePause <= cadence + Math.max(900, dueMs() * 2.5))
+          : (livePauseDetected && liveSinceUser <= windowEnd())));
+        yielded = !!(canAct && confident && !machineRun && liveSinceUser > windowEnd());
+      }
+
+      function updateCounts() {
+        $("userCount").textContent = userInText.toLocaleString();
+        $("machineCount").textContent = machineInText.toLocaleString();
+        $("rejectedCount").textContent = machineRejected.toLocaleString();
+        $("paceNum").textContent = Math.round(dueMs()) + " ms";
+      }
+      function wpmOf(ms) { return Math.round(12000 / ms); }   // 5 chars to a word
+      /* Parity, in the open: your recent median interval against
+         the machine's in-run median, and the exact interval the
+         next transition will be given, with your own recent times
+         through it beside the claim. */
+      function updatePace() {
+        var you = userCadence.slice(-50).map(function (c) { return c.ms; });
+        $("paceYou").innerHTML = you.length
+          ? "you <b>" + wpmOf(median(you)) + " wpm</b> · " + Math.round(median(you)) + " ms median interval"
+          : "you —";
+        var mach = machineIntervals.slice(-50).map(function (c) { return c.ms; });
+        $("paceMachine").innerHTML = mach.length
+          ? "machine <b>" + wpmOf(median(mach)) + " wpm</b> · " + Math.round(median(mach)) + " ms median, in-run"
+          : "machine — (no run yet)";
+        var info = nextIntervalInfo();
+        $("paceNext").textContent = !info ? "next transition —" :
+          "next " + shortGlyph(info.prev) + "→" + shortGlyph(info.k) +
+          " learned " + Math.round(info.ms) + " ms (" + info.why + (info.n ? ", n=" + info.n : "") + ")" +
+          (info.samples.length
+            ? " · your recent " + info.samples.slice(-5).map(function (m) { return Math.round(m); }).join(", ") + " ms"
+            : "") +
+          (paceMatch() !== 1 ? " · target " + Math.round(info.target) + " ms at " + paceMatch().toFixed(2) + "×" : "");
+      }
+      function fmtMs(ms) { return ms === null ? "—" : ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : Math.round(ms) + " ms"; }
+      function updateHandoff() {
+        var now = performance.now();
+        var confident = currentConfidence > threshold();
+        var speaking = machineRun && confident && autoEnabled;
+        var state = now < overrideUntil ? "override" :
+          (armed || speaking) ? "inserting" :
+          (liveTyping && autoEnabled && !awaitingCorrection) ? "typing" : "waiting";
+        var conf = (currentConfidence * 100).toFixed(1) + "%";
+        var limit = Math.round(threshold() * 100) + "%";
+        var d = dueInfo();
+        $("handoff").dataset.state = state;
+        $("handoffState").textContent =
+          !stream.length ? "WAITING FOR YOU" :
+          state === "override" ? "YOU OVERRIDDEN" :
+          state === "inserting" ? "INSERTING — YOU PAUSED" :
+          state === "typing" ? "TYPING — HANDS OFF" :
+          yielded ? "YIELDED" :
+          awaitingCorrection ? "WAITING FOR YOU" :
+          livePauseDetected ? "PAUSE DETECTED" : "WAITING FOR YOU";
+        $("handoffDetail").textContent =
+          !stream.length ? "type — the clock starts with your first key" :
+          !autoEnabled ? "auto-insert off · confidence " + conf + " · since your key " + fmtMs(liveSinceUser) + " · memory " + Math.round(liveMemory * 100) + "%" :
+          state === "override" ? "you took the sequence · machine stopped, hard pause gate back on" :
+          state === "inserting" ? "you paused " + fmtMs(liveSinceUser) + " · confidence " + conf + " > " + limit +
+            " · symbols provisional until you confirm them" :
+          yielded ? "silence outran the window · not barging in late · memory " + Math.round(liveMemory * 100) + "% · your cue" :
+          awaitingCorrection ? "machine symbol rejected · waiting for your correction" :
+          state === "typing" ? "your keys are arriving · insertion inhibited, whatever the confidence (" + conf +
+            ") · a pause means " + fmtMs(livePauseNeeded) + " of silence" :
+          livePauseDetected ? "real pause · but confidence " + conf + " is under " + limit + " · your cue" :
+          liveSinceUser >= livePauseNeeded ? "silence long enough, but the timing head still expects you · waiting for it to fall" :
+          "confidence " + conf + " · may speak above " + limit + " after a " + fmtMs(livePauseNeeded) + " pause · your cue";
+        /* the pause monitor, plain numbers */
+        $("pmSince").textContent = stream.length ? fmtMs(liveSinceUser) : "—";
+        $("pmNeed").textContent = fmtMs(livePauseNeeded) + " (" + caution().toFixed(1) + "× your " +
+          fmtMs(d.ms) + " beat, min 350 ms)";
+        $("pmPeak").textContent = !stream.length ? "timing head —" :
+          "P(you type) " + (livePKey * 100).toFixed(1) + "% · peak " + (pausePeakP * 100).toFixed(1) +
+          "% at " + Math.round(pausePeakMs) + " ms · " + (livePFalling ? "falling — you are overdue" : "not fallen yet");
+        $("pmState").textContent = !stream.length ? "waiting" :
+          state === "inserting" ? "inserting" :
+          state === "typing" ? "typing — hands off" :
+          livePauseDetected ? "pause detected" :
+          yielded ? "yielded" : "waiting";
+        /* pause clock + big readouts */
+        $("pauseClock").textContent = stream.length ? (livePause / 1000).toFixed(2) + "s" : "—";
+        $("pKeyNum").textContent = stream.length ? (livePKey * 100).toFixed(1) + "%" : "—";
+        $("symConfNum").textContent = conf;
+        $("symConfGlyph").textContent = "top guess " + glyph(currentTop);
+        $("memoryNum").textContent = stream.length ? Math.round(liveMemory * 100) + "%" : "—";
+        $("dueRow").textContent = fmtMs(d.ms) + " (" + d.why + ") · pause " + fmtMs(livePauseNeeded);
+        /* the shift head, in the open */
+        $("shiftPct").textContent = (currentPShift * 100).toFixed(1) + "%";
+        $("shiftBar").style.width = (currentPShift * 100).toFixed(1) + "%";
+        $("shiftState").textContent =
+          (shiftIsHeld()
+            ? "⇧ shift held" + (shiftDownAt !== null ? " " + Math.round(performance.now() - shiftDownAt) + " ms" : "") +
+              " — the timing head knows, this cycle"
+            : "shift not held") +
+          (shiftLeads.length
+            ? " · your shift lead, median " + Math.round(median(shiftLeads)) + " ms (n=" + shiftLeads.length + ")"
+            : " · no shift gesture measured yet");
+        updatePace();
+        updateCounts();
+      }
+
+      /* Every gate is in armed, checked this cycle: confident, and
+         either your real pause is proven (silence past the caution
+         threshold, timing head falling) or a run that pause started
+         has reached its next beat. Nothing inserts off the median. */
+      function maybeAutoInsert(now, lr) {
+        if (!armed || queue.length) return 0;
+        processKey({ type: "key", k: currentTop, source: "machine", at: now }, lr);
+        return 1;   /* an action happened; a machine guess moves no weights */
+      }
+
+      function beginUserAction(isBackspace) {
+        var now = performance.now();
+        refreshLive(now);
+        var last = stream.length ? stream[stream.length - 1] : null;
+        /* An override is taking the sequence back FROM the machine:
+           it was speaking, or its last symbol is still unconfirmed.
+           Either way the run stops this instant — no pending symbol,
+           and the hard pause gate applies again from your key. */
+        var interrupted = !!(machineRun ||
+          (last && last.source === "machine" && (last.provisional || isBackspace)) ||
+          queue.some(function (item) { return item.source === "machine"; }));
+        machineRun = false;
+        queue = queue.filter(function (item) { return item.source !== "machine"; });
+        if (interrupted) overrideUntil = now + Math.max(700, dueMs() * 2.5);
+        else overrideUntil = 0;
+        return interrupted;
+      }
+      function placeCaretAtEnd() {
+        if (document.activeElement !== typeEl) return;
+        var sel = window.getSelection();
+        if (!sel || !sel.isCollapsed) return;
+        var range = document.createRange();
+        range.selectNodeContents(typeEl);
+        range.collapse(false);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }
+      function appendSymbol(k, source, at) {
+        if (source === "machine") machineInText++; else userInText++;
+        var span = document.createElement("span");
+        span.className = "sym " + source + (source === "machine" ? " provisional" : "");
+        span.textContent = KEYS[k];
+        if (source === "machine") span.title = "machine-inserted, provisional — not trained on";
+        stream.push({ k: k, source: source, at: at, provisional: source === "machine", el: span });
+        typeEl.appendChild(span);
+        typeEl.classList.remove("empty");
+        typeEl.scrollTop = typeEl.scrollHeight;
+        placeCaretAtEnd();
+        updateCounts();
+      }
+      function removeSymbol() {
+        var removed = stream.pop();
+        if (removed.source === "machine") machineInText--; else userInText--;
+        if (typeEl.lastElementChild) typeEl.removeChild(typeEl.lastElementChild);
+        typeEl.classList.toggle("empty", !stream.length);
+        placeCaretAtEnd();
+        updateCounts();
+        return removed;
+      }
+
+      /* ---------- prediction rows ---------- */
+      var predRows = [];
+      for (var r = 0; r < 5; r++) {
+        var d = document.createElement("div");
+        d.className = "pred";
+        d.innerHTML = '<span class="glyph"></span><span class="bar"><i></i><em class="threshold-tick"></em></span><span class="pct"></span>';
+        predsEl.appendChild(d);
+        predRows.push({ glyph: d.children[0], bar: d.children[1].children[0], tick: d.children[1].children[1], pct: d.children[2] });
+      }
+      var hiddenCells = [];
+      for (var c = 0; c < H; c++) {
+        var cell = document.createElement("i");
+        $("hidden").appendChild(cell);
+        hiddenCells.push(cell);
+      }
+
+      /* ---------- pause distribution ---------- */
+      var BINS = [[0, 100, "<.1s"], [100, 200, ".1–.2"], [200, 350, ".2–.35"], [350, 600, ".35–.6"],
+                  [600, 1000, ".6–1s"], [1000, 2000, "1–2s"], [2000, 1e12, ">2s"]];
+      var histBars = BINS.map(function (b) {
+        var d = document.createElement("div");
+        d.className = "bin";
+        d.innerHTML = "<i></i><span>" + b[2] + "</span>";
+        $("hist").appendChild(d);
+        return d.children[0];
+      });
+      function updateRhythm() {
+        var all = pauseList(null), mid = pauseList(false), sp = pauseList(true);
+        $("medAll").textContent = all.length ? fmtMs(median(all)) : "—";
+        $("medMid").textContent = mid.length ? fmtMs(median(mid)) + "  (n=" + mid.length + ")" : "—";
+        $("medSpace").textContent = sp.length ? fmtMs(median(sp)) + "  (n=" + sp.length + ")" : "—";
+        $("pauseCount").textContent = pauses.length.toLocaleString();
+        var counts = BINS.map(function (b) {
+          return pauses.filter(function (p) { return p.ms >= b[0] && p.ms < b[1]; }).length;
+        });
+        var max = Math.max.apply(null, counts.concat([1]));
+        histBars.forEach(function (bar, i) {
+          bar.style.height = Math.max(2, counts[i] / max * 52) + "px";
+          bar.title = counts[i] + " pauses";
+        });
+      }
+
+      /* ---------- on-screen pad: letters, shift, symbols ----------
+         The pad is the same 48 physical keys the network sees. Shift
+         is a toggle here and a held key on a real keyboard, but it
+         is one state either way: labels flip through the layout
+         table (1 becomes !, / becomes ?), and the lead time from
+         shift-press to key is measured the same way. */
+      var padLayer = "letters", padKeysByBase = {};
+      function renderPad() {
+        var pad = $("pad");
+        pad.innerHTML = "";
+        padKeysByBase = {};
+        var rows = padLayer === "letters"
+          ? ["qwertyuiop", "asdfghjkl", ["shift", "zxcvbnm", "back"], ["layer", "space", "."]]
+          : ["1234567890", "-=[]\\`;", ["shift", "',./", "back"], ["layer", "space"]];
+        rows.forEach(function (rowDef) {
+          var row = document.createElement("div"); row.className = "row";
+          (typeof rowDef === "string" ? [rowDef] : rowDef).forEach(function (tok) {
+            if (tok === "shift" || tok === "back" || tok === "layer" || tok === "space") {
+              row.appendChild(makeSpecialKey(tok));
+            } else {
+              tok.split("").forEach(function (ch) { row.appendChild(makeBaseKey(BASE_CHARS.indexOf(ch))); });
+            }
+          });
+          pad.appendChild(row);
+        });
+      }
+      function makeBaseKey(base) {
+        var shifted = shiftIsHeld();
+        var k = symbolIndex(base, shifted);
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "key";
+        /* Non-letters carry their other face in the corner, like a
+           real keycap: 1 with ! above it. */
+        var alt = shifted ? BASE_CHARS[base] : SHIFTED_CHARS[base];
+        b.innerHTML = (base >= 26 && alt !== KEYS[k] ? '<span class="alt">' + esc(alt) + "</span>" : "") +
+          esc(KEYS[k]);
+        b.setAttribute("aria-label", "key " + KEYS[k] +
+          (SYMBOLS[k].shift ? " (shift+" + BASE_CHARS[base] + ")" : ""));
+        b.addEventListener("pointerdown", function (e) {
+          e.preventDefault();
+          enqueue(k, { shiftLeadMs: currentShiftLead(k) });
+        });
+        padKeysByBase[base] = b;
+        return b;
+      }
+      function makeSpecialKey(kind) {
+        var b = document.createElement("button");
+        b.type = "button"; b.className = "key";
+        if (kind === "space") {
+          b.classList.add("space"); b.textContent = "space";
+          b.setAttribute("aria-label", "space");
+          b.addEventListener("pointerdown", function (e) { e.preventDefault(); enqueue(SPACE); });
+          padKeysByBase[SPACE_BASE] = b;
+        } else if (kind === "back") {
+          b.classList.add("backspace"); b.textContent = "⌫";
+          b.setAttribute("aria-label", "Backspace");
+          b.addEventListener("pointerdown", function (e) { e.preventDefault(); enqueueBackspace(); });
+        } else if (kind === "shift") {
+          b.classList.add("shift"); b.textContent = "⇧";
+          b.setAttribute("aria-label", "Shift toggle");
+          b.setAttribute("aria-pressed", String(shiftIsHeld()));
+          b.classList.toggle("on", shiftIsHeld());
+          b.addEventListener("pointerdown", function (e) {
+            e.preventDefault();
+            touchShift = !touchShift;
+            if (touchShift) shiftDownAt = performance.now();
+            else if (!physicalShift) shiftDownAt = null;
+            renderPad();
+          });
+        } else {
+          b.classList.add("layer");
+          b.textContent = padLayer === "letters" ? "?123" : "ABC";
+          b.setAttribute("aria-label", padLayer === "letters" ? "Digits and symbols layer" : "Letters layer");
+          b.addEventListener("pointerdown", function (e) {
+            e.preventDefault();
+            padLayer = padLayer === "letters" ? "symbols" : "letters";
+            renderPad();
+          });
+        }
+        return b;
+      }
+      function setPhysicalShift(down) {
+        if (down === physicalShift) return;
+        physicalShift = down;
+        if (down && !touchShift) shiftDownAt = performance.now();
+        if (!down && !touchShift) shiftDownAt = null;
+        renderPad();
+      }
+      renderPad();
+
+      function enqueue(k, opts) {
+        opts = opts || {};
+        var override = opts.override !== undefined ? opts.override : beginUserAction(false);
+        queue.push({
+          type: "key", k: k, at: performance.now(), source: "user",
+          override: override, paste: !!opts.paste, shiftLeadMs: opts.shiftLeadMs || 0
+        });
+      }
+      function enqueueBackspace() {
+        var override = beginUserAction(true);
+        queue.push({
+          type: "backspace", at: performance.now(), source: "user",
+          override: override
+        });
+      }
+      function enqueueText(text, paste) {
+        /* Case and symbols survive exactly as typed or pasted. */
+        var chars = text.split("").filter(function (ch) { return KEYS.indexOf(ch) >= 0; });
+        if (!chars.length) return;
+        var override = beginUserAction(false);
+        chars.forEach(function (ch, i) {
+          enqueue(KEYS.indexOf(ch), { override: override && i === 0, paste: paste });
+        });
+      }
+
+      /* Physical keys by CODE, through the layout table: Digit1
+         with shift held is ! because the table says so, not because
+         the network learned it. If a different layout sends a
+         character the table does not expect for that key, the
+         character the OS sent wins. */
+      var CODE_TO_BASE = {};
+      for (var ci = 0; ci < 26; ci++) CODE_TO_BASE["Key" + SHIFTED_CHARS[ci]] = ci;
+      "1234567890".split("").forEach(function (dgt, i) { CODE_TO_BASE["Digit" + dgt] = 26 + i; });
+      [["Space", " "], ["Backquote", "`"], ["Minus", "-"], ["Equal", "="],
+       ["BracketLeft", "["], ["BracketRight", "]"], ["Backslash", "\\"],
+       ["Semicolon", ";"], ["Quote", "'"], ["Comma", ","], ["Period", "."],
+       ["Slash", "/"]].forEach(function (pair) {
+        CODE_TO_BASE[pair[0]] = BASE_CHARS.indexOf(pair[1]);
+      });
+      typeEl.addEventListener("keydown", function (e) {
+        if (e.key === "Shift") { setPhysicalShift(true); return; }
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.key === "Backspace") {
+          e.preventDefault();
+          enqueueBackspace();
+          return;
+        }
+        var base = CODE_TO_BASE[e.code];
+        if (base !== undefined) {
+          e.preventDefault();
+          var k;
+          if (e.key.length === 1 && KEYS.indexOf(e.key) >= 0 &&
+              e.key !== BASE_CHARS[base] && e.key !== SHIFTED_CHARS[base]) {
+            k = KEYS.indexOf(e.key);          // another layout: trust the character sent
+          } else {
+            var shifted = e.shiftKey;
+            if (base < 26 && e.getModifierState && e.getModifierState("CapsLock")) shifted = !shifted;
+            k = symbolIndex(base, shifted);
+          }
+          enqueue(k, { shiftLeadMs: currentShiftLead(k) });
+        } else if (e.key.length === 1 && KEYS.indexOf(e.key) >= 0) {
+          e.preventDefault();                 // numpad and friends
+          var kk = KEYS.indexOf(e.key);
+          enqueue(kk, { shiftLeadMs: currentShiftLead(kk) });
+        } else if (e.key === "Enter" || e.key === "Tab" || e.key === "Delete") {
+          e.preventDefault();
+        }
+      });
+      typeEl.addEventListener("keyup", function (e) {
+        if (e.key === "Shift") setPhysicalShift(false);
+      });
+      window.addEventListener("blur", function () { setPhysicalShift(false); });
+      typeEl.addEventListener("beforeinput", function (e) {
+        /* Mobile keyboards do not always give keydown a real key. */
+        if (e.inputType === "insertText" && e.data) {
+          e.preventDefault();
+          enqueueText(e.data, false);
+        } else if (e.inputType === "deleteContentBackward") {
+          e.preventDefault();
+          enqueueBackspace();
+        } else if (e.inputType) {
+          e.preventDefault();
+        }
+      });
+      typeEl.addEventListener("paste", function (e) {
+        e.preventDefault();
+        enqueueText(e.clipboardData.getData("text") || "", true);
+      });
+      function focusNote() {
+        var on = document.activeElement === typeEl;
+        $("focusNote").textContent = on ? "● keyboard connected — type, backspace, or let it insert" : "keyboard not connected — click the box, or use the keys below";
+        $("focusNote").classList.toggle("on", on);
+      }
+      typeEl.addEventListener("focus", focusNote);
+      typeEl.addEventListener("blur", focusNote);
+
+      /* ---------- provisional machine symbols ---------- */
+      function confirmTrailingMachine() {
+        for (var i = stream.length - 1; i >= 0 && stream[i].source === "machine"; i--) {
+          if (stream[i].provisional) {
+            stream[i].provisional = false;
+            stream[i].el.classList.remove("provisional");
+            stream[i].el.title = "machine-inserted, confirmed";
+          }
+        }
+      }
+      /* Leaving machine symbols alone well after the run stops is
+         confirmation too — of the text. It still never makes them
+         training targets; only your keys are targets. */
+      function confirmBySilence(now) {
+        var last = stream.length ? stream[stream.length - 1] : null;
+        if (last && last.source === "machine" && last.provisional && now - last.at >= 1600) {
+          confirmTrailingMachine();
+          machineRun = false;
+        }
+      }
+      function showLanded(k, correct, message) {
+        landedEl.className = "landed" + (correct ? " good" : "");
+        landedEl.innerHTML =
+          '<span class="glyph' + (k === SPACE ? " small" : "") + '">' + esc(glyph(k)) + "</span>" +
+          "<span>" + message + (frozen ? " · learning frozen" : "") + "</span>";
+        var btn = padKeysByBase[SYMBOLS[k].base];
+        if (btn) {
+          btn.classList.remove("hit", "miss");
+          void btn.offsetWidth;
+          btn.classList.add(correct ? "hit" : "miss");
+          setTimeout(function () { btn.classList.remove("hit", "miss"); }, 60);
+        }
+      }
+      function noteUserKey(correct, loss) {
+        keysSeen++;
+        keyLog.push({ correct: correct, loss: loss, source: "user" });
+        if (keyLog.length > 400) keyLog.shift();
+        $("lossNum").textContent = loss.toFixed(2);
+        var last50 = keyLog.slice(-50);
+        var acc = last50.filter(function (x) { return x.correct; }).length / last50.length;
+        $("accNum").textContent = Math.round(acc * 100) + "%";
+        drawLoss();
+      }
+      function recordPause(ms, afterSpace) {
+        if (ms >= 35 && ms <= 10000) {
+          pauses.push({ ms: ms, afterSpace: afterSpace });
+          if (pauses.length > 400) pauses.shift();
+          updateRhythm();
+        }
+      }
+
+      /* You typed the very character the machine just inserted: it
+         anticipated your key, it did not add a letter. ONE symbol,
+         recoloured as yours, timed at your key, and trained as your
+         key — a correct prediction, never a double. */
+      function mergeMachineSymbol(item, lr) {
+        var k = item.k;
+        var last = stream[stream.length - 1];
+        var step = steps[steps.length - 1];
+        var prev = stream.length > 1 ? stream[stream.length - 2] : null;
+        var pauseMs = prev ? Math.max(0, item.at - prev.at) : 0;
+        var p = predict(decayState(step.hPrev, pauseMs));
+        var ranked = p.map(function (x, i) { return i; }).sort(function (a, b) { return p[b] - p[a]; });
+        var correct = ranked[0] === k;
+        var loss = -Math.log(Math.max(p[k], 1e-9));
+        awaitingCorrection = false;
+        noteUserKey(correct, loss);
+        if (prev && prev.source === "user") {
+          recordPause(pauseMs, prev.k === SPACE);
+          recordDigraph(prev.k, k, pauseMs);
+        }
+        recordShiftLead(k, item.shiftLeadMs || 0);
+        confirmTrailingMachine();          /* earlier machine symbols: you caught up to them */
+        last.source = "user"; last.provisional = false; last.at = item.at;
+        last.el.className = "sym user confirmed";
+        last.el.title = "machine anticipated it, you typed it — merged into one";
+        machineInText--; userInText++;
+        step.source = "user"; step.pauseMs = pauseMs; step.shiftLeadMs = item.shiftLeadMs || 0;
+        var moved = 0;
+        if (steps.length > 1) {
+          steps[steps.length - 2].target = k;
+          steps[steps.length - 2].targetPauseMs = pauseMs;
+        }
+        if (!frozen) { moved = train(lr, { latestWeight: 1.8 }); lastKeyDelta = moved; }
+        else { step.h = forwardStep(k, pauseMs, decayState(step.hPrev, pauseMs), step.shiftLeadMs); h = step.h; }
+        lastKeyAt = item.at; lastUserAt = item.at; machineRun = false; resetPausePeak();
+        showLanded(k, true, "<b>merged, not doubled</b> — it anticipated your <b>" + esc(glyph(k)) +
+          "</b> (" + (p[k] * 100).toFixed(1) + "%); one symbol, yours, trained as your key");
+        updateCounts();
+        return moved;
+      }
+
+      /* A different key right after a provisional symbol: was that
+         key meant for the sequence BEFORE the machine spoke, or is
+         it a continuation after it? Only rewind on clear evidence —
+         your key fits the pre-insertion sequence far better. The
+         cross-entropy on your key then pushes the premature symbol
+         down in that context by itself. */
+      function machineWasPremature(k, item) {
+        var step = steps[steps.length - 1];
+        if (!step) return false;
+        var pContinue = predict(decayState(h, Math.max(0, item.at - lastKeyAt)))[k];
+        var beforeAt = stream.length > 1 ? stream[stream.length - 2].at : item.at;
+        var pBefore = predict(decayState(step.hPrev, Math.max(0, item.at - beforeAt)))[k];
+        return pBefore >= 0.04 && pBefore > pContinue * 1.8;
+      }
+      function rewindLastMachine() {
+        var removed = removeSymbol();
+        steps.pop();
+        if (steps.length) steps[steps.length - 1].target = null;
+        h = steps.length ? steps[steps.length - 1].h.slice() : new Array(H).fill(0);
+        lastKeyAt = stream.length ? stream[stream.length - 1].at : null;
+        machineRejected++;
+        resetPausePeak();
+        return removed.k;
+      }
+
+      /* ---------- one symbol, graded and learned ---------- */
+      function processKey(item, lr) {
+        var k = item.k;
+        var source = item.source || "user";
+
+        if (source === "user") {
+          machineRun = false;               /* any key from you stops a run, full stop */
+          var tail = stream.length ? stream[stream.length - 1] : null;
+          if (!item.paste && tail && tail.source === "machine" && tail.provisional &&
+              item.at - tail.at <= 600) {
+            if (k === tail.k) return mergeMachineSymbol(item, lr);
+            if (machineWasPremature(k, item)) item.autoRewound = rewindLastMachine();
+          }
+          /* Whatever machine symbols remain, you are continuing past
+             them: confirmed before any training, so no lesson ever
+             contains an unconfirmed guess. */
+          confirmTrailingMachine();
+          lastUserAt = item.at;
+        }
+
+        /* THE PAUSE, measured first — everything else hangs off it.
+           A paste has no tempo, so it is fed at a nominal 200 ms and
+           never recorded as rhythm. */
+        var rawPause = lastKeyAt === null ? null : Math.max(0, item.at - lastKeyAt);
+        var pauseMs = !stream.length ? 0 : item.paste ? 200 : (rawPause || 0);
+        var p = predict(decayState(h, pauseMs));         // expected, on the decayed state
+        var ranked = p.map(function (x, i) { return i; }).sort(function (a, b) { return p[b] - p[a]; });
+        var rank = ranked.indexOf(k) + 1;
+        var loss = -Math.log(Math.max(p[k], 1e-9));
+        var correct = rank === 1;
+
+        var moved = 0, runInterval = null;
+        if (source === "user") {
+          awaitingCorrection = false;
+          noteUserKey(correct, loss);
+          /* the pause is a training datum: recorded with its context,
+             AND under its exact transition — this interval is what
+             prev->this key costs your hands, and that is the number
+             the machine will spend when it types the same move */
+          if (!item.paste && rawPause !== null && stream.length &&
+              stream[stream.length - 1].source === "user") {
+            recordPause(rawPause, lastIsSpace());
+            recordDigraph(stream[stream.length - 1].k, k, rawPause);
+          }
+          if (!item.paste) recordShiftLead(k, item.shiftLeadMs || 0);
+          /* Your key is the only kind of target there is. */
+          if (steps.length) {
+            steps[steps.length - 1].target = k;
+            steps[steps.length - 1].targetPauseMs = pauseMs;
+          }
+          if (!frozen) {
+            moved = train(lr, { latestWeight: item.override ? 1.8 : 1 });
+            lastKeyDelta = moved;
+          }
+        } else {
+          /* A machine symbol moves NO weights. The previous step's
+             target stays null, so this guess can never teach the
+             network — confirmed later or not, it is not your data. */
+          machineSeen++;
+          if (machineRun && rawPause !== null && stream.length) {
+            var prevK = stream[stream.length - 1].k;
+            runInterval = { ms: rawPause, prev: prevK, k: k,
+                            target: learnedInterval(prevK, k).ms / paceMatch() };
+            machineIntervals.push(runInterval);
+            if (machineIntervals.length > 400) machineIntervals.shift();
+          }
+          machineRun = true;
+        }
+
+        lastKeyAt = item.at;
+        /* A machine capital is one symbol, but it enters the network
+           the way yours do: shifted bit set, with your median shift
+           lead, so the state after it looks like the state after
+           your own capital. */
+        var leadMs = source === "machine"
+          ? (SYMBOLS[k].shift && shiftLeads.length ? median(shiftLeads) : 0)
+          : (item.shiftLeadMs || 0);
+        var hp = h.slice();
+        var hh = forwardStep(k, pauseMs, decayState(hp, pauseMs), leadMs);
+        steps.push({ input: k, pauseMs: pauseMs, hPrev: hp, h: hh, target: null, targetPauseMs: 0, source: source, shiftLeadMs: leadMs });
+        h = hh;
+        appendSymbol(k, source, item.at);
+        resetPausePeak();
+
+        var message;
+        if (source === "machine") {
+          message = runInterval
+            ? "<b>machine, provisional</b> — " + esc(shortGlyph(runInterval.prev)) + "→" + esc(shortGlyph(k)) +
+              " in " + Math.round(runInterval.ms) + " ms, your learned " + Math.round(runInterval.target) +
+              " ms · confidence " + (p[k] * 100).toFixed(1) + "% · not trained on"
+            : "<b>machine inserted, provisional</b> — confidence " + (p[k] * 100).toFixed(1) +
+              "% · you had been silent " + fmtMs(lastUserAt === null ? pauseMs : item.at - lastUserAt) +
+              " · not trained on";
+        } else if (item.autoRewound !== undefined) {
+          message = "<b>premature machine " + esc(glyph(item.autoRewound)) + " rewound</b> — your key fit the " +
+            "sequence before it; trained on the clean sequence";
+        } else if (item.override && correct) {
+          message = "<b>your override</b> — the top guess, " + (p[k] * 100).toFixed(1) + "%";
+        } else if (item.override) {
+          message = "<b>your override</b> — it had that at <b>#" + rank + "</b>, " +
+            (p[k] * 100).toFixed(1) + "% · trained harder on this key";
+        } else if (correct) {
+          message = "<b>called it</b> — top guess, " + (p[k] * 100).toFixed(1) + "%";
+        } else {
+          message = "it had that at <b>#" + rank + "</b>, " + (p[k] * 100).toFixed(1) + "%" +
+            " · top guess was <b>" + esc(glyph(ranked[0])) + "</b>";
+        }
+        showLanded(k, correct, message);
+        return moved;
+      }
+
+      function processBackspace(item, lr) {
+        if (!stream.length) return 0;
+        var removed = removeSymbol();
+        var removedStep = steps.pop();
+        if (steps.length) steps[steps.length - 1].target = null;
+        h = steps.length ? steps[steps.length - 1].h.slice() : new Array(H).fill(0);
+        lastKeyAt = item.at; lastUserAt = item.at; machineRun = false; resetPausePeak();
+
+        var moved = 0;
+        if (removed.source === "machine") {
+          machineRejected++;
+          awaitingCorrection = true;
+          if (!frozen && steps.length) {
+            /* One pass, slightly softened: enough to drop the rejected
+               symbol out of auto-insert range without erasing the pattern. */
+            moved = train(lr * 0.8, {
+              window: [steps[steps.length - 1]],
+              passes: 1,
+              rejected: removed.k,
+              predPauseMs: removedStep ? removedStep.pauseMs : 0
+            });
+            lastKeyDelta = moved;
+          }
+        }
+        landedEl.className = "landed";
+        landedEl.innerHTML =
+          '<span class="glyph' + (removed.k === SPACE ? " small" : "") + '">' + esc(glyph(removed.k)) + "</span>" +
+          "<span>" + (removed.source === "machine"
+            ? "<b>machine symbol rejected</b> — " +
+              (frozen ? "sequence rewound, learning frozen" : "negative signal retrained · type the correction")
+            : "<b>backspaced</b> — sequence rewound one symbol") + "</span>";
+        updateCounts();
+        return moved;
+      }
+
+      /* ---------- rendering ---------- */
+      function renderPreds(now) {
+        refreshLive(now === undefined ? performance.now() : now);
+        var ranked = currentPred.map(function (x, i) { return i; })
+          .sort(function (a, b) { return currentPred[b] - currentPred[a]; });
+        for (var i = 0; i < 5; i++) {
+          var k = ranked[i];
+          predRows[i].glyph.textContent = glyph(k);
+          predRows[i].glyph.className = "glyph" + (k === SPACE ? " small" : "");
+          predRows[i].bar.style.width = (currentPred[k] * 100).toFixed(1) + "%";
+          predRows[i].tick.style.left = (threshold() * 100).toFixed(1) + "%";
+          predRows[i].pct.textContent = (currentPred[k] * 100).toFixed(1) + "%";
+        }
+        for (var pb in padKeysByBase) {
+          padKeysByBase[pb].classList.toggle("predicted", Number(pb) === SYMBOLS[ranked[0]].base);
+        }
+        /* the glow IS the decayed state — it fades while you watch */
+        for (var u = 0; u < H; u++) {
+          var v = hLive[u], a = Math.min(1, Math.abs(v));
+          hiddenCells[u].style.background = v >= 0
+            ? "rgba(166,227,107," + (0.07 + a * 0.93).toFixed(2) + ")"
+            : "rgba(107,155,240," + (0.07 + a * 0.93).toFixed(2) + ")";
+        }
+        updateHandoff();
+      }
+
+      /* Confidence and P(key) across THIS pause, 0 to 3 s: the same
+         decay the network is living through, drawn whole. */
+      function drawPauseCurve() {
+        var cv = $("pauseCurve"), dpr = window.devicePixelRatio || 1;
+        var w = cv.clientWidth, ht = cv.clientHeight;
+        if (!w) return;
+        if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = ht * dpr; }
+        var g = cv.getContext("2d");
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, ht);
+        g.font = "10px 'IBM Plex Mono', monospace";
+        var SPAN = 3000, PAD = 8, BOT = 16;
+        function x(ms) { return PAD + (Math.min(ms, SPAN) / SPAN) * (w - PAD * 2); }
+        function y(p) { return ht - BOT - p * (ht - BOT - 10); }
+        g.fillStyle = "#5c6672";
+        [0, 1000, 2000, 3000].forEach(function (ms) {
+          g.fillText(ms === 0 ? "0" : (ms / 1000) + "s", x(ms) - 4, ht - 4);
+        });
+        if (!stream.length) {
+          g.fillText("type — then pause, and watch this curve be lived", 8, 20);
+          return;
+        }
+        /* threshold */
+        g.strokeStyle = "#6b5327"; g.setLineDash([4, 4]); g.lineWidth = 1;
+        g.beginPath(); g.moveTo(PAD, y(threshold())); g.lineTo(w - PAD, y(threshold())); g.stroke();
+        g.setLineDash([]);
+        /* your beat, and well past it the earliest it may speak */
+        var d = dueMs();
+        var speak = machineRun ? machinePaceMs() : pauseNeededMs();
+        var we = machineRun ? speak + Math.max(900, d * 2.5) : windowEnd();
+        g.fillStyle = "rgba(240,179,94,0.08)";
+        g.fillRect(x(speak), 6, Math.max(0, x(we) - x(speak)), ht - BOT - 6);
+        g.strokeStyle = "#5c6672"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(x(d), 6); g.lineTo(x(d), ht - BOT); g.stroke();
+        g.fillStyle = "#8b95a3";
+        g.fillText("beat " + Math.round(d) + "ms", Math.min(x(d) + 4, w - 80), ht - BOT - 4);
+        g.strokeStyle = "#f0b35e";
+        g.beginPath(); g.moveTo(x(speak), 6); g.lineTo(x(speak), ht - BOT); g.stroke();
+        g.fillStyle = "#f0b35e";
+        g.fillText((machineRun ? "next " : "may speak ") + Math.round(speak) + "ms",
+          Math.min(x(speak) + 4, w - 104), 16);
+        var sp = lastIsSpace(), conf = [], pk = [];
+        for (var i = 0; i <= 72; i++) {
+          var ms = i / 72 * SPAN, hd = decayState(h, ms), pr = predict(hd);
+          conf.push(Math.max.apply(null, pr));
+          pk.push(timingP(ms, sp, hd, pr));
+        }
+        function line(vals, color, width) {
+          g.strokeStyle = color; g.lineWidth = width; g.beginPath();
+          vals.forEach(function (v, i) {
+            var xx = x(i / 72 * SPAN), yy = y(Math.min(1, v));
+            i === 0 ? g.moveTo(xx, yy) : g.lineTo(xx, yy);
+          });
+          g.stroke();
+        }
+        line(pk, "#f0b35e", 1.8);
+        line(conf, "#a6e36b", 2.2);
+        /* now */
+        var nx = x(livePause);
+        g.strokeStyle = "rgba(232,236,241,0.45)"; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(nx, 6); g.lineTo(nx, ht - BOT); g.stroke();
+        g.fillStyle = "#a6e36b";
+        g.beginPath(); g.arc(nx, y(Math.min(1, currentConfidence)), 3.5, 0, 7); g.fill();
+        g.fillStyle = "#f0b35e";
+        g.beginPath(); g.arc(nx, y(Math.min(1, livePKey)), 3.5, 0, 7); g.fill();
+      }
+
+      function drawLoss() {
+        var cv = $("loss"), dpr = window.devicePixelRatio || 1;
+        var w = cv.clientWidth, ht = cv.clientHeight;
+        if (!w) return;
+        if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = ht * dpr; }
+        var g = cv.getContext("2d");
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, ht);
+        var MAX = 7;
+        function y(loss) { return ht - 6 - (Math.min(loss, MAX) / MAX) * (ht - 14); }
+        g.strokeStyle = "#5c6672"; g.setLineDash([4, 4]); g.lineWidth = 1;
+        g.beginPath(); g.moveTo(0, y(CHANCE_LOSS)); g.lineTo(w, y(CHANCE_LOSS)); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = "#5c6672"; g.font = "10px 'IBM Plex Mono', monospace";
+        g.fillText("blind 4.55", 6, y(CHANCE_LOSS) - 4);
+        var pts = keyLog.slice(-120);
+        if (pts.length < 2) {
+          g.fillStyle = "#5c6672";
+          g.fillText("type — each key drops a point here", 6, ht - 10);
+          return;
+        }
+        var stepX = w / 119;
+        g.strokeStyle = "#f0b35e"; g.lineWidth = 1.6; g.beginPath();
+        pts.forEach(function (pt, i) {
+          var x = w - (pts.length - 1 - i) * stepX;
+          i === 0 ? g.moveTo(x, y(pt.loss)) : g.lineTo(x, y(pt.loss));
+        });
+        g.stroke();
+        /* rolling average, the honest trend */
+        g.strokeStyle = "#a6e36b"; g.lineWidth = 2; g.beginPath();
+        var started = false;
+        pts.forEach(function (pt, i) {
+          var from = Math.max(0, i - 9), s = 0;
+          for (var j = from; j <= i; j++) s += pts[j].loss;
+          var x = w - (pts.length - 1 - i) * stepX;
+          var yy = y(s / (i - from + 1));
+          started ? g.lineTo(x, yy) : g.moveTo(x, yy); started = true;
+        });
+        g.stroke();
+      }
+
+      /* ---------- the cycle: time passes, and that is an event ---------- */
+      var lastFrame = null, msAvg = null;
+      function cycle(now) {
+        requestAnimationFrame(cycle);
+        cycles++;
+        if (lastFrame !== null) {
+          var ms = now - lastFrame;
+          msAvg = msAvg === null ? ms : msAvg * 0.9 + ms * 0.1;
+        }
+        lastFrame = now;
+        var lr = parseFloat(lrEl.value);
+        var moved = 0, hadAction = false;
+
+        /* Timing head, every cycle, one bit: did a user key land?
+           Read BEFORE the queue drains, against the pause that key
+           actually ended. Pauses past 10 s are absence, not rhythm,
+           and a paste is not a tempo — those cycles don't train it. */
+        if (!frozen && stream.length && lastKeyAt !== null) {
+          var userItem = null, sawPaste = false;
+          queue.forEach(function (it) {
+            if (it.paste) sawPaste = true;
+            if (!userItem && it.source === "user" && !it.paste) userItem = it;
+          });
+          var tMs = (userItem ? userItem.at : now) - lastKeyAt;
+          if (!sawPaste && tMs >= 0 && tMs <= 10000) {
+            moved += trainTiming(tMs, lastIsSpace(), decayState(h, tMs), userItem ? 1 : 0, lr);
+          }
+        }
+
+        while (queue.length) {
+          var item = queue.shift();
+          moved += item.type === "backspace" ? processBackspace(item, lr) : processKey(item, lr);
+          hadAction = true;
+        }
+        if (!hadAction && !frozen) moved += decayWeights(lr);
+
+        /* The state decays to now, the pause monitor is read, and
+           only then may the machine type — after your real pause,
+           never at your beat while your hands are still moving. */
+        confirmBySilence(now);
+        refreshLive(now);
+        if (maybeAutoInsert(now, lr)) hadAction = true;
+
+        renderPreds(now);
+        if (cycles % 4 === 0 || hadAction) drawPauseCurve();
+
+        if (cycles % 4 === 0 || hadAction) {
+          $("stCycle").textContent = cycles.toLocaleString();
+          $("stMs").textContent = msAvg === null ? "—" : msAvg.toFixed(1);
+          $("stKeys").textContent = keysSeen.toLocaleString();
+          $("stMachine").textContent = machineSeen.toLocaleString();
+          $("stDelta").textContent = fmtDelta(moved);
+          $("stKeyDelta").textContent = fmtDelta(lastKeyDelta);
+        }
+      }
+
+      /* ---------- controls ---------- */
+      lrEl.addEventListener("input", function () { $("lrOut").textContent = parseFloat(lrEl.value).toFixed(2); });
+      thresholdEl.addEventListener("input", function () {
+        $("thresholdOut").textContent = Math.round(threshold() * 100) + "%";
+        renderPreds(); drawPauseCurve();
+      });
+      cautionEl.addEventListener("input", function () {
+        $("cautionOut").textContent = caution().toFixed(1) + "×";
+        renderPreds(); drawPauseCurve();
+      });
+      paceEl.addEventListener("input", function () {
+        $("paceOut").textContent = paceMatch().toFixed(2) + "×";
+        renderPreds(); drawPauseCurve();
+      });
+      $("autoToggle").addEventListener("click", function () {
+        autoEnabled = !autoEnabled;
+        if (!autoEnabled) machineRun = false;
+        this.setAttribute("aria-pressed", String(autoEnabled));
+        this.textContent = autoEnabled ? "Auto-insert on" : "Auto-insert off";
+        if (autoEnabled) awaitingCorrection = false;
+        renderPreds();
+      });
+      $("freeze").addEventListener("click", function () {
+        frozen = !frozen;
+        this.setAttribute("aria-pressed", String(frozen));
+        this.textContent = frozen ? "Unfreeze learning" : "Freeze learning";
+        $("stateWord").textContent = frozen ? "frozen" : "learning";
+        $("pulse").classList.toggle("frozen", frozen);
+      });
+      $("reset").addEventListener("click", function () {
+        overrideUntil = 0; awaitingCorrection = false; armed = false; yielded = false;
+        initBrain();
+        queue = []; stream = []; userInText = 0; machineInText = 0;
+        keysSeen = 0; machineSeen = 0; machineRejected = 0; keyLog = [];
+        lastKeyAt = null; lastUserAt = null; machineRun = false; resetPausePeak();
+        pauses = []; lastKeyDelta = null;
+        digraphTimes = {}; userCadence = []; machineIntervals = [];
+        shiftLeads = []; touchShift = false; if (!physicalShift) shiftDownAt = null; renderPad();
+        typeEl.innerHTML = "";
+        typeEl.classList.add("empty");
+        landedEl.className = "landed";
+        landedEl.innerHTML = "<span>Newborn again. No key yet.</span>";
+        $("accNum").textContent = "—"; $("lossNum").textContent = "—";
+        updateRhythm(); renderPreds(); drawLoss(); drawPauseCurve();
+      });
+      window.addEventListener("resize", function () { drawLoss(); drawPauseCurve(); });
+
+      initBrain();
+      updateRhythm();
+      renderPreds();
+      drawLoss();
+      drawPauseCurve();
+      focusNote();
+      if (window.matchMedia("(pointer: fine)").matches) typeEl.focus();
+      requestAnimationFrame(cycle);
+    </script>
+  </body>
+</html>

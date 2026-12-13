@@ -40,3 +40,25 @@ the plastic part stays small.
 It learns tempo, not magic. It cannot predict a fair coin, a lottery
 draw, or a click you haven't decided to make. It learns the rhythm
 you actually have.
+
+## Sequence Neuron (`sequence.html`)
+
+The next rung: keystroke sequence + timing, learned jointly.
+
+A 64-unit recurrent network with liquid decay (each unit forgets at
+its own rate, tau 0.12–5 s) predicts the next symbol across 95
+symbols — 48 physical base keys × a shift head, so capitals and
+symbols learn hierarchically. A timing head predicts *when* you will
+type, trained every cycle on key/no-key. Pauses are data:
+confidence drains in silence.
+
+When symbol confidence exceeds a threshold **and** you have
+actually paused, the machine inserts the next symbol itself, in
+sequence with you, at your learned per-transition (digraph) pace.
+While your keys are arriving it keeps its hands off. Machine
+symbols are provisional — never trained on — and merge if you type
+the same letter. Your override always wins, instantly, and trains
+harder.
+
+Short-term behavior: sync to one person's frequencies and rhythms,
+retraining every ~16 ms cycle, letting the human be human.

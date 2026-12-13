@@ -1,0 +1,745 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Click Neuron</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --bg: #090a08;
+        --panel: #101210;
+        --panel-2: #141612;
+        --line: #282c25;
+        --text: #e9ebdf;
+        --muted: #a3a897;
+        --faint: #767c6d;
+        --lime: #b8f34a;
+        --red: #ff5f3d;
+        --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+        --sans: "IBM Plex Sans", -apple-system, "Segoe UI", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html { background: var(--bg); }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--sans);
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        -webkit-tap-highlight-color: transparent;
+      }
+      main {
+        max-width: 920px;
+        margin: 0 auto;
+        padding: 18px 18px 40px;
+      }
+
+      .topline {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 14px;
+        flex-wrap: wrap;
+        margin-bottom: 6px;
+      }
+      .topline p {
+        margin: 0;
+        font-size: 15px;
+        color: var(--muted);
+      }
+      .topline p strong { color: var(--text); font-weight: 600; }
+      .status {
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.14em;
+        color: var(--lime);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 5px 11px 5px 9px;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        white-space: nowrap;
+      }
+      .status::before {
+        content: "";
+        width: 7px; height: 7px;
+        border-radius: 50%;
+        background: var(--lime);
+      }
+      .status.frozen { color: var(--red); }
+      .status.frozen::before { background: var(--red); }
+
+      .readout {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 18px;
+        padding: 10px 0 14px;
+      }
+      .readout .label {
+        font-family: var(--mono);
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        color: var(--muted);
+        margin-bottom: 2px;
+      }
+      #pct {
+        font-family: var(--mono);
+        font-weight: 600;
+        font-size: clamp(64px, 14vw, 112px);
+        line-height: 0.95;
+        letter-spacing: -0.03em;
+        color: var(--lime);
+        font-variant-numeric: tabular-nums;
+      }
+      .cyclebox { text-align: right; padding-bottom: 8px; }
+      .cyclebox .label {
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.16em;
+        color: var(--muted);
+      }
+      #cycles {
+        font-family: var(--mono);
+        font-size: clamp(26px, 6vw, 40px);
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.1;
+      }
+      #hz {
+        font-family: var(--mono);
+        font-size: 11.5px;
+        color: var(--faint);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 12px 14px 10px;
+        margin-bottom: 12px;
+      }
+      .panel-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+        margin-bottom: 8px;
+        flex-wrap: wrap;
+      }
+      .panel-head .key-lime { color: var(--lime); }
+      .panel-head .key-red { color: var(--red); }
+      canvas { display: block; width: 100%; }
+      #graph { height: 132px; }
+      #weights { height: 148px; }
+
+      #pad {
+        position: relative;
+        width: 100%;
+        height: 196px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--panel-2);
+        cursor: pointer;
+        user-select: none;
+        -webkit-user-select: none;
+        touch-action: none;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        margin-bottom: 12px;
+        overflow: hidden;
+        font-family: inherit;
+        color: var(--text);
+        padding: 0;
+      }
+      #pad .glow {
+        position: absolute;
+        inset: 0;
+        background: var(--lime);
+        opacity: 0;
+        pointer-events: none;
+      }
+      #pad .tap {
+        position: relative;
+        font-family: var(--mono);
+        font-weight: 600;
+        font-size: 44px;
+        letter-spacing: 0.22em;
+        text-indent: 0.22em;
+      }
+      #pad .sub {
+        position: relative;
+        font-family: var(--mono);
+        font-size: 11.5px;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+      }
+      #pad .since {
+        position: absolute;
+        top: 12px; right: 16px;
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--muted);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+      }
+      #pad .since small {
+        display: block;
+        font-size: 9.5px;
+        letter-spacing: 0.14em;
+        color: var(--faint);
+      }
+      #pad.hit { border-color: var(--lime); }
+      #pad:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--panel);
+        margin-bottom: 12px;
+        overflow: hidden;
+      }
+      .stat { padding: 11px 14px 12px; }
+      .stat + .stat { border-left: 1px solid var(--line); }
+      .stat .k {
+        font-family: var(--mono);
+        font-size: 10px;
+        letter-spacing: 0.14em;
+        color: var(--faint);
+        margin-bottom: 3px;
+      }
+      .stat .v {
+        font-family: var(--mono);
+        font-size: 21px;
+        font-weight: 500;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .stat .v small { font-size: 11px; color: var(--faint); }
+
+      .controls {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin: 4px 0 22px;
+      }
+      .lr {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex: 1 1 260px;
+        min-height: 44px;
+      }
+      .lr label {
+        font-family: var(--mono);
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      #lr-val {
+        font-family: var(--mono);
+        font-size: 13px;
+        color: var(--lime);
+        font-variant-numeric: tabular-nums;
+        min-width: 58px;
+      }
+      input[type="range"] {
+        flex: 1;
+        min-width: 110px;
+        height: 44px;
+        margin: 0;
+        accent-color: var(--lime);
+        background: transparent;
+        cursor: pointer;
+      }
+      .btn {
+        font-family: var(--mono);
+        font-size: 12.5px;
+        letter-spacing: 0.06em;
+        color: var(--text);
+        background: var(--panel-2);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 0 18px;
+        min-height: 44px;
+        cursor: pointer;
+      }
+      .btn:hover { border-color: var(--faint); }
+      .btn[aria-pressed="true"] { color: var(--red); border-color: var(--red); }
+      .btn:focus-visible { outline: 2px solid var(--lime); outline-offset: 2px; }
+
+      .about {
+        border-top: 1px solid var(--line);
+        padding-top: 18px;
+        max-width: 700px;
+      }
+      .about h2 {
+        font-size: 19px;
+        font-weight: 600;
+        margin: 0 0 10px;
+        letter-spacing: -0.01em;
+      }
+      .about p {
+        font-size: 14.5px;
+        line-height: 1.62;
+        color: var(--muted);
+        margin: 0 0 10px;
+      }
+      .about p strong { color: var(--text); font-weight: 600; }
+      .math {
+        font-family: var(--mono);
+        font-size: 13.5px;
+        line-height: 1.9;
+        color: var(--text);
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 13px 16px;
+        margin: 14px 0;
+        overflow-wrap: break-word;
+      }
+      .math .c { color: var(--faint); }
+      .math .g { color: var(--lime); }
+
+      @media (max-width: 620px) {
+        main { padding: 14px 13px 34px; }
+        #pad { height: 184px; }
+        #graph { height: 118px; }
+        .stats { grid-template-columns: repeat(2, 1fr); }
+        .stat:nth-child(3) { border-left: none; }
+        .stat:nth-child(n + 3) { border-top: 1px solid var(--line); }
+        .controls .btn { flex: 1 1 140px; }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="topline">
+        <p><strong>One number in. One probability out.</strong> Retrained every cycle. Tap a steady rhythm — give it ten taps.</p>
+        <span class="status" id="status">LEARNING</span>
+      </div>
+
+      <section class="readout" aria-label="Prediction">
+        <div>
+          <div class="label">P(CLICK IN THE NEXT CYCLE)</div>
+          <div id="pct">1.80%</div>
+        </div>
+        <div class="cyclebox">
+          <div class="label">CYCLE</div>
+          <div id="cycles">0</div>
+          <div id="hz">— cycles/sec</div>
+        </div>
+      </section>
+
+      <section class="panel" aria-label="Predicted probability graph">
+        <div class="panel-head">
+          <span><span class="key-lime">—</span> PREDICTED&nbsp;&nbsp;<span class="key-red">|</span> ACTUAL CLICKS</span>
+          <span id="graph-scale">LAST 12 S · TOP 5%</span>
+        </div>
+        <canvas id="graph"></canvas>
+      </section>
+
+      <button id="pad" type="button" aria-label="Tap pad. Click, tap, or press spacebar in your own rhythm.">
+        <span class="glow" id="glow"></span>
+        <span class="since"><small>SINCE LAST CLICK</small><span id="since">0.00 s</span></span>
+        <span class="tap">TAP</span>
+        <span class="sub">CLICK · TOUCH · SPACEBAR</span>
+      </button>
+
+      <section class="stats" aria-label="Model stats">
+        <div class="stat"><div class="k">CLICKS SEEN</div><div class="v" id="st-clicks">0</div></div>
+        <div class="stat"><div class="k">WEIGHTS</div><div class="v">25 <small>24 + bias</small></div></div>
+        <div class="stat"><div class="k">LAST ERROR&nbsp; y−p</div><div class="v" id="st-error">—</div></div>
+        <div class="stat"><div class="k">LOG LOSS · 600 CYCLES</div><div class="v" id="st-loss">—</div></div>
+      </section>
+
+      <section class="panel" aria-label="Weights">
+        <div class="panel-head">
+          <span>THE WEIGHTS, LIVE — ONE PER DELAY NEURON</span>
+          <span id="w-scale">±5</span>
+        </div>
+        <canvas id="weights"></canvas>
+      </section>
+
+      <div class="controls">
+        <div class="lr">
+          <label for="lr">LEARNING RATE</label>
+          <input id="lr" type="range" min="0.05" max="1" step="0.05" value="0.5" />
+          <span id="lr-val">η 0.50</span>
+        </div>
+        <button class="btn" id="pause" type="button" aria-pressed="false">Pause learning</button>
+        <button class="btn" id="reset" type="button">Reset brain</button>
+      </div>
+
+      <section class="about">
+        <h2>That&rsquo;s the whole machine</h2>
+        <p>
+          The input is <strong>one number</strong>: seconds since your last click (the clock starts when the page
+          loads or you reset). <strong>24 neurons</strong> each watch for one delay, spread from 60&nbsp;ms to
+          4&nbsp;seconds — a neuron lights up when the elapsed time passes its delay, as a smooth bump in log-time.
+          One logistic output neuron turns their weighted sum into the probability of a click in the next cycle.
+          25 weights total, all starting at zero except the bias at &minus;4, because clicks are rare. No
+          pretraining, no dataset, nothing saved.
+        </p>
+        <div class="math">
+          x<sub>i</sub> = exp(&minus;ln(t/c<sub>i</sub>)&sup2; / 2&sigma;&sup2;) <span class="c">&nbsp;24 delays c<sub>i</sub>, &sigma; = 0.18</span><br />
+          p = &sigma;(b + &Sigma; w<sub>i</sub>x<sub>i</sub>) <span class="c">&nbsp;the prediction</span><br />
+          <span class="g">w &larr; w + &eta;(y &minus; p)x</span> <span class="c">&nbsp;every cycle, every weight, bias included</span>
+        </div>
+        <p>
+          Every frame it does the same four things: take last cycle&rsquo;s prediction, check it against reality
+          (click = 1, no click = 0), nudge every weight by the error, predict again. Tap steadily and the neurons
+          near your interval grow strong positive weights while the rest go negative — the probability starts
+          rising before your hand does. Change tempo and it re-learns. Hit <strong>Pause learning</strong> to
+          freeze the weights and prove the learning was doing it.
+        </p>
+        <p>
+          Honest limits: it learns <strong>rhythm, not magic</strong>. It only knows time since the last click, so
+          it can&rsquo;t know anything else about you. And a cycle is one frame — about 16&nbsp;ms — so even a
+          locked-on rhythm reads well under 100% until a click is overdue. A number near 100% would be a lie.
+        </p>
+      </section>
+    </main>
+
+    <script>
+      "use strict";
+
+      /* ---- The model -------------------------------------------------------
+         Input:  t = seconds since the last click. That is all.
+         Hidden: 24 neurons, each tuned to one delay c_i, log-spaced 60ms..4s.
+                 x_i = exp(-ln(t/c_i)^2 / (2 sigma^2)), sigma = 0.18
+         Output: p = sigmoid(bias + sum w_i x_i)  =  P(click in the next cycle)
+         Train:  every requestAnimationFrame cycle, last cycle's prediction is
+                 checked against y (1 = a click landed this cycle, 0 = none)
+                 and every weight, bias included, takes one gradient step on
+                 log loss:  w += eta * (y - p) * x      (bias has x = 1)
+         Init:   weights 0, bias -4 (clicks are rare). Nothing else.        */
+
+      var N = 24;
+      var SIGMA = 0.18;
+      var CENTERS = [];
+      for (var i = 0; i < N; i++) CENTERS.push(0.06 * Math.pow(4.0 / 0.06, i / (N - 1)));
+
+      var weights = new Float64Array(N);
+      var bias = -4;
+      var eta = 0.5;
+      var learning = true;
+
+      var cycles = 0;
+      var clicks = 0;
+      var lastError = null;
+      var prev = null;            // { x, p } — prediction made for this cycle
+      var currentX = new Float64Array(N);
+      var currentP = 1 / (1 + Math.exp(4));
+      var lastClickAt = null;     // performance.now() of last click (or start)
+      var pendingClick = false;   // a click waiting to be observed next cycle
+      var lastFrameAt = null;
+      var fps = null;
+      var flashUntil = 0;
+      var trace = [];           // { t, p, y } per cycle, last 12 s
+      var WINDOW_MS = 12000;
+
+      var LOSS_N = 600;
+      var lossRing = new Float64Array(LOSS_N);
+      var lossIdx = 0, lossCount = 0, lossSum = 0;
+
+      function features(t) {
+        var x = new Float64Array(N);
+        var tt = Math.max(t, 0.001);
+        for (var i = 0; i < N; i++) {
+          var d = Math.log(tt / CENTERS[i]);
+          x[i] = Math.exp(-(d * d) / (2 * SIGMA * SIGMA));
+        }
+        return x;
+      }
+
+      function predict(x) {
+        var z = bias;
+        for (var i = 0; i < N; i++) z += weights[i] * x[i];
+        return 1 / (1 + Math.exp(-z));
+      }
+
+      function addLoss(v) {
+        if (lossCount === LOSS_N) lossSum -= lossRing[lossIdx];
+        else lossCount++;
+        lossRing[lossIdx] = v;
+        lossSum += v;
+        lossIdx = (lossIdx + 1) % LOSS_N;
+      }
+
+      /* ---- One cycle ------------------------------------------------------- */
+      function frame(now) {
+        requestAnimationFrame(frame);
+        if (lastClickAt === null) { lastClickAt = now; lastFrameAt = now; }
+        cycles++;
+
+        var dt = now - lastFrameAt;
+        lastFrameAt = now;
+        if (dt > 0 && dt < 250) {
+          var inst = 1000 / dt;
+          fps = fps === null ? inst : fps + 0.05 * (inst - fps);
+        }
+
+        // 1. Observe: did a click land this cycle?
+        var y = pendingClick ? 1 : 0;
+
+        // 2. Grade last cycle's prediction and retrain on it.
+        if (prev) {
+          var err = y - prev.p;
+          lastError = err;
+          var pc = Math.min(Math.max(prev.p, 1e-9), 1 - 1e-9);
+          addLoss(-(y * Math.log(pc) + (1 - y) * Math.log(1 - pc)));
+          if (learning) {
+            for (var i = 0; i < N; i++) weights[i] += eta * err * prev.x[i];
+            bias += eta * err; // bias input is 1, same rule, same rate
+          }
+          trace.push({ t: now, p: prev.p, y: y });
+          while (trace.length && trace[0].t < now - WINDOW_MS) trace.shift();
+        }
+
+        if (y) {
+          clicks++;
+          lastClickAt = now; // the cycle clock, same clock as every prediction
+          pendingClick = false;
+          flashUntil = now + 130;
+        }
+
+        // 3. Predict the next cycle from the one input number.
+        var elapsed = Math.max(0, (now - lastClickAt) / 1000);
+        currentX = features(elapsed);
+        currentP = predict(currentX);
+        prev = { x: currentX, p: currentP };
+
+        render(now, elapsed);
+      }
+
+      /* ---- Input ----------------------------------------------------------- */
+      var pad = document.getElementById("pad");
+      function registerClick() {
+        pendingClick = true;
+      }
+      pad.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        registerClick();
+      });
+      window.addEventListener("keydown", function (e) {
+        if ((e.code === "Space" || e.key === " ") && !e.repeat) {
+          e.preventDefault();
+          registerClick();
+        }
+      });
+
+      var lrInput = document.getElementById("lr");
+      var lrVal = document.getElementById("lr-val");
+      lrInput.addEventListener("input", function () {
+        eta = parseFloat(lrInput.value);
+        lrVal.textContent = "η " + eta.toFixed(2);
+      });
+
+      var pauseBtn = document.getElementById("pause");
+      var statusEl = document.getElementById("status");
+      function setLearning(on) {
+        learning = on;
+        pauseBtn.textContent = on ? "Pause learning" : "Resume learning";
+        pauseBtn.setAttribute("aria-pressed", String(!on));
+        statusEl.textContent = on ? "LEARNING" : "WEIGHTS FROZEN";
+        statusEl.classList.toggle("frozen", !on);
+      }
+      pauseBtn.addEventListener("click", function () { setLearning(!learning); });
+
+      document.getElementById("reset").addEventListener("click", function () {
+        weights.fill(0);
+        bias = -4;
+        cycles = 0;
+        clicks = 0;
+        lastError = null;
+        prev = null;
+        pendingClick = false;
+        trace = [];
+        lossRing.fill(0);
+        lossIdx = 0; lossCount = 0; lossSum = 0;
+        lastClickAt = null; // next cycle restarts the clock
+        setLearning(true);
+      });
+
+      /* ---- Drawing --------------------------------------------------------- */
+      var el = {
+        pct: document.getElementById("pct"),
+        cycles: document.getElementById("cycles"),
+        hz: document.getElementById("hz"),
+        since: document.getElementById("since"),
+        glow: document.getElementById("glow"),
+        clicks: document.getElementById("st-clicks"),
+        error: document.getElementById("st-error"),
+        loss: document.getElementById("st-loss"),
+        graphScale: document.getElementById("graph-scale"),
+        wScale: document.getElementById("w-scale"),
+        graph: document.getElementById("graph"),
+        weights: document.getElementById("weights")
+      };
+
+      function fit(canvas) {
+        var dpr = window.devicePixelRatio || 1;
+        var w = canvas.clientWidth, h = canvas.clientHeight;
+        if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        var ctx = canvas.getContext("2d");
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        return { ctx: ctx, w: w, h: h };
+      }
+
+      var CEILINGS = [0.05, 0.1, 0.2, 0.35, 0.5, 0.75, 1];
+      var lastCeiling = 0;
+      function drawGraph(now) {
+        var f = fit(el.graph), ctx = f.ctx, w = f.w, h = f.h;
+        ctx.clearRect(0, 0, w, h);
+        var maxP = 0;
+        for (var i = 0; i < trace.length; i++) if (trace[i].p > maxP) maxP = trace[i].p;
+        var ceil = 1;
+        for (var c = 0; c < CEILINGS.length; c++) {
+          if (CEILINGS[c] >= Math.max(0.05, maxP * 1.2)) { ceil = CEILINGS[c]; break; }
+        }
+        if (ceil !== lastCeiling) {
+          lastCeiling = ceil;
+          el.graphScale.textContent = "LAST 12 S · TOP " + Math.round(ceil * 100) + "%";
+        }
+        var top = 6, bottom = h - 4;
+        // grid
+        ctx.strokeStyle = "#22261f";
+        ctx.lineWidth = 1;
+        [0, 0.5, 1].forEach(function (g) {
+          var y = bottom - g * (bottom - top);
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        });
+        for (var s = 0; s <= 12; s += 3) {
+          var gx = w - (s / 12) * w;
+          ctx.beginPath(); ctx.moveTo(gx, top); ctx.lineTo(gx, bottom); ctx.stroke();
+        }
+        function X(t) { return w - ((now - t) / WINDOW_MS) * w; }
+        function Y(p) { return bottom - Math.min(p / ceil, 1) * (bottom - top); }
+        // actual clicks
+        ctx.strokeStyle = "rgba(255,95,61,0.75)";
+        ctx.lineWidth = 1.5;
+        for (var j = 0; j < trace.length; j++) {
+          if (!trace[j].y) continue;
+          var cx = X(trace[j].t);
+          ctx.beginPath(); ctx.moveTo(cx, top); ctx.lineTo(cx, bottom); ctx.stroke();
+        }
+        // predicted line + fill
+        if (trace.length > 1) {
+          ctx.beginPath();
+          ctx.moveTo(X(trace[0].t), Y(trace[0].p));
+          for (var k = 1; k < trace.length; k++) ctx.lineTo(X(trace[k].t), Y(trace[k].p));
+          ctx.strokeStyle = "#b8f34a";
+          ctx.lineWidth = 2;
+          ctx.lineJoin = "round";
+          ctx.stroke();
+          ctx.lineTo(X(trace[trace.length - 1].t), bottom);
+          ctx.lineTo(X(trace[0].t), bottom);
+          ctx.closePath();
+          ctx.fillStyle = "rgba(184,243,74,0.09)";
+          ctx.fill();
+        }
+      }
+
+      var lastWScale = 0;
+      function drawWeights() {
+        var f = fit(el.weights), ctx = f.ctx, w = f.w, h = f.h;
+        ctx.clearRect(0, 0, w, h);
+        var vals = [bias];
+        for (var i = 0; i < N; i++) vals.push(weights[i]);
+        var maxAbs = 5;
+        vals.forEach(function (v) { maxAbs = Math.max(maxAbs, Math.ceil(Math.abs(v))); });
+        if (maxAbs !== lastWScale) {
+          lastWScale = maxAbs;
+          el.wScale.textContent = "±" + maxAbs;
+        }
+        var slots = N + 1;
+        var slot = w / slots;
+        var barW = Math.max(4, slot * 0.6);
+        var stripY = 2, stripH = 9;          // neuron activity strip
+        var chartTop = 20, chartBottom = h - 18;
+        var zero = (chartTop + chartBottom) / 2;
+        var half = (chartBottom - chartTop) / 2;
+
+        ctx.strokeStyle = "#2e332a";
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(0, zero); ctx.lineTo(w, zero); ctx.stroke();
+
+        for (var s = 0; s < slots; s++) {
+          var cx = s * slot + slot / 2;
+          // activity: how lit this neuron is right now (bias is always on)
+          var act = s === 0 ? 1 : currentX[s - 1];
+          ctx.fillStyle = s === 0
+            ? "rgba(233,235,223,0.35)"
+            : "rgba(184,243,74," + (0.06 + 0.94 * act).toFixed(3) + ")";
+          ctx.fillRect(cx - barW / 2, stripY, barW, stripH);
+          // weight bar
+          var v = vals[s];
+          var bh = (Math.abs(v) / maxAbs) * half;
+          ctx.fillStyle = s === 0 ? "#c9cdbb" : v >= 0 ? "#b8f34a" : "#ff5f3d";
+          if (bh < 1.5 && v !== 0) bh = 1.5;
+          ctx.fillRect(cx - barW / 2, v >= 0 ? zero - bh : zero, barW, bh);
+        }
+        // delay labels
+        ctx.fillStyle = "#767c6d";
+        ctx.font = "10px 'IBM Plex Mono', monospace";
+        ctx.textAlign = "center";
+        var labels = w < 520
+          ? [[0, "bias"], [9, "260ms"], [16, "0.9s"], [24, "4s"]]
+          : [[0, "bias"], [1, "60ms"], [9, "260ms"], [16, "0.9s"], [24, "4s"]];
+        labels.forEach(function (L) {
+          var cx = L[0] * slot + slot / 2;
+          cx = Math.max(16, Math.min(w - 14, cx));
+          ctx.fillText(L[1], cx, h - 4);
+        });
+      }
+
+      function fmtPct(p) {
+        var v = p * 100;
+        return (v < 1 ? v.toFixed(2) : v.toFixed(1)) + "%";
+      }
+
+      function render(now, elapsed) {
+        el.pct.textContent = fmtPct(currentP);
+        el.cycles.textContent = cycles.toLocaleString("en-US");
+        el.hz.textContent = fps ? Math.round(fps) + " cycles/sec" : "— cycles/sec";
+        el.since.textContent = elapsed.toFixed(2) + " s";
+        el.clicks.textContent = clicks.toLocaleString("en-US");
+        el.error.textContent = lastError === null
+          ? "—"
+          : (lastError >= 0 ? "+" : "−") + Math.abs(lastError).toFixed(3);
+        el.loss.textContent = lossCount ? (lossSum / lossCount).toFixed(3) : "—";
+        el.glow.style.opacity = Math.min(currentP * 2.4, 0.5).toFixed(3);
+        pad.classList.toggle("hit", now < flashUntil);
+        drawGraph(now);
+        drawWeights();
+      }
+
+      requestAnimationFrame(frame);
+    </script>
+  </body>
+</html>

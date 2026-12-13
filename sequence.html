@@ -2013,7 +2013,8 @@
           selfVec: new Array(16).fill(0),
           traits: {
             wpm: 55, steadiness: 0.70, pauseRatio: 1.3, shiftLead: 120,
-            capRate: 0.14, punctRate: 0.12, corrRate: 0.06, machineTrust: 0.65
+            capRate: 0.14, punctRate: 0.12, corrRate: 0.06, machineTrust: 0.65,
+            sentenceDoubleSpaces: 0, sentenceSingleSpaces: 0
           },
           wordUnigrams: {},
           wordBigrams: {},
@@ -2046,6 +2047,8 @@
         } else {
           l3State = defaultL3State();
         }
+        if (typeof l3State.traits.sentenceDoubleSpaces !== "number") l3State.traits.sentenceDoubleSpaces = 0;
+        if (typeof l3State.traits.sentenceSingleSpaces !== "number") l3State.traits.sentenceSingleSpaces = 0;
         l3Dirty = true;
       }
       function pruneMap(map, maxKeys) {
@@ -2079,7 +2082,25 @@
       }
       function l3ObserveKey(k, at) {
         l3State.lifeKeys++;
+        /* Sentence spacing is a rhythm signature the word-token layers
+           cannot see (spaces are their delimiters), so L3 counts it
+           directly from your keys: . ? ! + space + space = double,
+           . ? ! + space + letter = single. */
+        var n = stream.length;
+        if (n >= 3) {
+          var prev = stream[n - 2], prev2 = stream[n - 3];
+          if (prev.k === SPACE && /[.!?]/.test(KEYS[prev2.k])) {
+            if (k === SPACE) l3State.traits.sentenceDoubleSpaces++;
+            else l3State.traits.sentenceSingleSpaces++;
+          }
+        }
         l3Dirty = true;
+      }
+      function sentenceDoubleSpaceProb() {
+        if (!l3State || !l3State.traits) return { p: 0.5, n: 0 };
+        var d = l3State.traits.sentenceDoubleSpaces || 0;
+        var one = l3State.traits.sentenceSingleSpaces || 0;
+        return { p: (d + 1) / (d + one + 2), n: d + one };
       }
       function l3RecordDigraph(key, samples, n) {
         l3State.digraphs[key] = { samples: samples.slice(-12), n: n };
@@ -2229,8 +2250,33 @@
           for (var k5 = 0; k5 < V; k5++) base[k5] /= tot;
         }
 
+        /* Sentence double-space: exactly one space after . ? ! so far.
+           The upper word layers erase spaces, so without this the prior
+           always votes for a capital and the second space never learns.
+           L3's counted habit puts real mass on the second space,
+           growing with evidence; a single-spacer's habit suppresses it. */
+        var ds = sentenceDoubleSpaceProb();
+        var afterSentenceSpace = stream.length >= 2 && lastIsSpace() &&
+          /[.!?]/.test(KEYS[stream[stream.length - 2].k]);
+        if (afterSentenceSpace && ds.n > 0) {
+          var gate = ds.n / (ds.n + 1);
+          var target = ds.p * gate;
+          if (target > base[SPACE]) {
+            var rest = 1 - base[SPACE];
+            var scale = rest > 0 ? (1 - target) / rest : 0;
+            for (var kd = 0; kd < V; kd++) if (kd !== SPACE) base[kd] *= scale;
+            base[SPACE] = target;
+          } else if (ds.p < 0.5) {
+            base[SPACE] *= 1 - gate * (0.5 - ds.p);
+            var totD = 0;
+            for (var kd2 = 0; kd2 < V; kd2++) totD += base[kd2];
+            for (var kd3 = 0; kd3 < V; kd3++) base[kd3] /= totD;
+          }
+        }
+
         /* Gentle structural shift prior at sentence/word boundaries from L2/L3 */
-        if (e2 && e2.enabled && e2.partial === "" && lastIsSpace() && damp > 0.35 && l2TotalWords >= 4) {
+        if (e2 && e2.enabled && e2.partial === "" && lastIsSpace() && damp > 0.35 && l2TotalWords >= 4 &&
+            !(afterSentenceSpace && ds.p > 0.5)) {
           var targetCap = e2.afterSentenceEnd ? Math.max(0.5, l3State.traits.capRate * 2.5) : e2.pCapStruct;
           var capNudge = (targetCap - 0.5) * 0.45 * damp * Math.min(1, l2TotalWords / 12);
           var tot2 = 0;
@@ -2462,7 +2508,8 @@
           ["Steadiness", tr.steadiness, Math.round(tr.steadiness * 100) + "%"],
           ["Cap posture", Math.min(1, tr.capRate * 2.5), Math.round(tr.capRate * 100) + "%"],
           ["Punctuation", Math.min(1, tr.punctRate * 2.5), Math.round(tr.punctRate * 100) + "%"],
-          ["Machine trust", tr.machineTrust, Math.round(tr.machineTrust * 100) + "%"]
+          ["Machine trust", tr.machineTrust, Math.round(tr.machineTrust * 100) + "%"],
+          ["Sentence 2-space", sentenceDoubleSpaceProb().p, Math.round(sentenceDoubleSpaceProb().p * 100) + "%"]
         ];
         $("l3Traits").innerHTML = traitList.map(function (t) {
           return '<div class="row"><span>' + t[0] + '</span><span class="track"><i style="width:' +

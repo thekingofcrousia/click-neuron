@@ -428,7 +428,7 @@
           <span class="state-dot" aria-hidden="true"></span>
           <div>
             <div id="handoffState" aria-live="polite">WAITING FOR YOU</div>
-            <div id="handoffDetail">top confidence 2.1% · inserts above 85% · your cue</div>
+            <div id="handoffDetail">top confidence 2.1% · inserts above 50% · your cue</div>
           </div>
         </div>
         <div class="handoff-counts" aria-label="Symbols in the text">
@@ -438,8 +438,8 @@
           <span>your beat <b id="paceNum">260 ms</b></span>
         </div>
         <label class="threshold-control">insert above
-          <input type="range" id="threshold" min="0.50" max="0.99" step="0.01" value="0.85" />
-          <output id="thresholdOut">85%</output>
+          <input type="range" id="threshold" min="0.50" max="0.99" step="0.01" value="0.50" />
+          <output id="thresholdOut">50%</output>
         </label>
         <label class="threshold-control">pause caution
           <input type="range" id="caution" min="1.5" max="3" step="0.1" value="1.8" />

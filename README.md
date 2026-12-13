@@ -62,3 +62,14 @@ harder.
 
 Short-term behavior: sync to one person's frequencies and rhythms,
 retraining every ~16 ms cycle, letting the human be human.
+
+### Layer 1 — the minute layer
+
+Above the primary layer sits a second layer of 32 liquid neurons
+(time constants 10 s – 10 min) harvesting minute-long data: word
+events, bursts and rests, corrections, and Layer 0's surprise. It
+retrains in the background (online on each completed word, replaying
+the recent minute every 2.5 s) and feeds its expectation back down
+as a confidence-gated prior — quiet when unsure, stronger as its
+confidence earns it. Only surprise travels up; confidence earns its
+voice downward. An hour layer is the next rung.

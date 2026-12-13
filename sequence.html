@@ -27,6 +27,8 @@
         --amber: #f0b35e;
         --blue: #6b9bf0;
         --red: #ef7d6b;
+        --violet: #b18cff;
+        --violet-dim: #4a3a6e;
       }
       * { box-sizing: border-box; }
       html, body { margin: 0; }
@@ -257,6 +259,39 @@
       .legend .p { color: var(--lime); } .legend .n { color: var(--blue); }
       #loss { width: 100%; height: 118px; display: block; background: #090b0d; border: 1px solid var(--line); border-radius: 8px; }
 
+      /* ---- layer 1: the minute layer ---- */
+      .layer1 { margin-top: 14px; border-color: var(--violet-dim); }
+      .l1-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+      .l1-head h2 { margin: 0; flex: 1 1 auto; color: var(--violet); }
+      #l1Toggle[aria-pressed="true"] { border-color: var(--violet-dim); color: var(--violet); }
+      .l1-stats {
+        display: flex; flex-wrap: wrap; gap: 5px 18px; margin-top: 10px;
+        font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums;
+      }
+      .l1-stats b { color: var(--ink); font-weight: 500; }
+      .l1-stats .v b { color: var(--violet); }
+      #l1Timeline { width: 100%; height: 72px; display: block; margin-top: 10px; background: #090b0d; border: 1px solid var(--line); border-radius: 8px; }
+      .l1-grid { display: grid; grid-template-columns: 1fr 1.15fr 1fr; gap: 14px; margin-top: 12px; align-items: start; }
+      @media (max-width: 760px) { .l1-grid { grid-template-columns: 1fr; } }
+      .l1-grid h3 { margin: 0 0 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
+      #l1Expected { font-size: 24px; font-weight: 700; color: var(--violet); line-height: 1.2; overflow-wrap: anywhere; }
+      .l1-prior-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12px; color: var(--dim); margin-top: 8px; }
+      .l1-prior-row b { color: var(--violet); font-variant-numeric: tabular-nums; }
+      .l1-bar { margin-top: 5px; }
+      .l1-bar i { background: var(--violet); }
+      #l1ExpectDetail { font-size: 11.5px; color: var(--faint); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+      .l1-list { font-size: 12.5px; color: var(--dim); font-variant-numeric: tabular-nums; }
+      .l1-list .row { display: grid; grid-template-columns: 1fr 64px 44px; gap: 9px; align-items: center; padding: 3px 0; }
+      .l1-list .w { color: var(--ink); overflow-wrap: anywhere; }
+      .l1-list .track { height: 8px; background: #090b0d; border: 1px solid var(--line); border-radius: 4px; }
+      .l1-list .track i { display: block; height: 100%; background: var(--violet); border-radius: 4px; }
+      .l1-list .n { text-align: right; color: var(--faint); }
+      .l1-list .empty-note, .l1-rhythm .empty-note { color: var(--faint); font-size: 12px; }
+      .l1-sub { margin-top: 10px; }
+      #l1Hidden { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+      #l1Hidden i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a1f26; }
+      #l1StateDetail { font-size: 11.5px; color: var(--faint); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+
       /* ---- controls ---- */
       .controls {
         display: flex; flex-wrap: wrap; align-items: center; gap: 10px 22px;
@@ -315,7 +350,7 @@
 
       <p class="lede">
         Type — shift, capitals, digits, symbols and all. It learns <em>when</em> as well as <em>what</em>, and forgets while you pause.
-        <span class="dim">Try <b>Lauren. Lauren. Lauren.</b> in a steady rhythm, then stop, and watch the blue shift head spike after the period and space. While your keys are arriving it keeps its hands off; only a real pause lets it speak. Green symbols are the machine's, dotted while provisional — type or backspace anytime and you win. Once a pause gives it the floor, it types each transition at the interval <em>you</em> take for that transition — ␣→L with the shift reach in it is not ␣→l.</span>
+        <span class="dim">Try <b>Lauren. Lauren. Lauren.</b> in a steady rhythm, then stop, and watch the blue shift head spike after the period and space. While your keys are arriving it keeps its hands off; only a real pause lets it speak. Green symbols are the machine's, dotted while provisional — type or backspace anytime and you win. Once a pause gives it the floor, it types each transition at the interval <em>you</em> take for that transition — ␣→L with the shift reach in it is not ␣→l. Above that fast layer sits a <b style="color:var(--violet)">minute layer of actual neurons</b> — 32 recurrent liquid units, time constants 10 seconds to 10 minutes. It never sees your keystrokes, only completed words, bursts and rests, corrections and surprise; it trains online on next-word prediction, replays the recent minute every 2.5 seconds, and feeds a prior back down only as its own confidence earns it. No word counts anywhere in the expectation. Repeat a phrase over a minute, pause until the fast layer has drained, and watch the violet units still hold it.</span>
       </p>
 
       <section class="handoff" id="handoff" data-state="waiting" aria-label="Auto-insert handoff">
@@ -413,7 +448,7 @@
             </div>
           </div>
           <canvas id="pauseCurve" aria-label="Curve of next-symbol confidence and probability of a key across the current pause, from zero to three seconds"></canvas>
-          <p class="legend"><span class="p">green = symbol confidence</span> as the hidden state decays · <span style="color:var(--amber)">amber = P(you type this cycle)</span> · grey line = your beat, amber line = the earliest it may speak (a real pause, well past the beat, timing head already falling) — or, once it has the floor, your learned interval for the transition coming up · dot = now.</p>
+          <p class="legend"><span class="p">green = Layer 0 confidence alone</span> as the hidden state decays · <span style="color:var(--violet)">violet = with the minute-layer prior</span>, which forgets in minutes, not seconds · <span style="color:var(--amber)">amber = P(you type this cycle)</span> · grey line = your beat, amber line = the earliest it may speak (a real pause, well past the beat, timing head already falling) — or, once it has the floor, your learned interval for the transition coming up · dot = now.</p>
         </section>
         <section class="card">
           <h2>Your learned rhythm</h2>
@@ -429,6 +464,47 @@
         </section>
       </div>
 
+
+      <section class="card layer1" aria-label="Layer 1, the minute layer">
+        <div class="l1-head">
+          <h2>Layer 1 — the minute layer · 32 liquid neurons · summaries up, priors down</h2>
+          <button class="btn" id="l1Toggle" aria-pressed="true">Minute-layer prior on</button>
+        </div>
+        <div class="l1-stats">
+          <span class="v">L1 retrains <b id="l1Retrains">0</b> (every 2.5 s, replaying the recent minute)</span>
+          <span>L0 cycles <b id="l1L0Cycles">0</b> (every ~16 ms)</span>
+          <span>words harvested <b id="l1WordsCount">0</b></span>
+          <span>unit τ <b>10 s – 10 min</b></span>
+          <span id="l1BrainStats">vocab <b>0 + new-word</b></span>
+          <span id="l1SurpriseCount">surprise passed up —</span>
+        </div>
+        <canvas id="l1Timeline" aria-label="Last sixty seconds: your typing bursts and rests, with surprise and correction marks"></canvas>
+        <p class="legend">Last 60 seconds. <span style="color:var(--violet)">violet = your keys per second</span> — gaps are rests · <span style="color:var(--amber)">amber dots = surprise Layer 0 passed up</span> · <span style="color:var(--red)">red ticks = corrections</span>. Predictable keystrokes never reach this layer. This timeline is a readout only — the expectation below comes from the neurons, not from counting words.</p>
+        <div class="l1-grid">
+          <div>
+            <h3>It expects</h3>
+            <div id="l1Expected">—</div>
+            <div class="l1-prior-row"><span>L1 confidence</span><b id="l1Conf">0%</b></div>
+            <div class="l1-prior-row"><span>prior strength into L0</span><b id="l1PriorPct">0%</b></div>
+            <div class="bar l1-bar"><i id="l1PriorBar" style="width:0%"></i></div>
+            <p id="l1ExpectDetail">silent — no word events yet. Layer 0 runs on its own.</p>
+            <h3 class="l1-sub">Neuron distribution, next word</h3>
+            <div class="l1-list" id="l1Dist"><span class="empty-note">nothing yet — finish a word with a space</span></div>
+          </div>
+          <div>
+            <h3>32 liquid units — topic, momentum, energy</h3>
+            <div id="l1Hidden" aria-hidden="true"></div>
+            <p id="l1StateDetail">state at rest — finish a word with a space and the units wake.</p>
+            <p class="legend">This glow <em>is</em> the minute layer's memory — no phrase table behind it. Top-left units forget in ~10 seconds, bottom-right hold ~10 minutes, and the whole pattern drains in real time while you are silent. <span style="color:var(--violet)">violet = firing positive</span>, <span class="n" style="color:var(--blue)">blue = negative</span>. What each unit means is not labeled; together they hold whatever about topic, momentum and energy helped predict your next word.</p>
+          </div>
+          <div>
+            <h3>Bursts, rests, corrections</h3>
+            <div class="rhythm-rows l1-rhythm" id="l1Rhythm"></div>
+            <p class="legend">These numbers are a readout, and summaries of them are inputs to the neurons at each word — but nothing here is counted into the expectation. Each finished word takes an online gradient step on next-word prediction; every 2.5 seconds the recent minute is replayed once in the background. Stop typing and watch the units drain, fast ones first: a drained state expects nothing in particular, so the prior fades on its own.</p>
+          </div>
+        </div>
+      </section>
+
       <div class="lower">
         <section class="card">
           <h2>Hidden layer — 64 units of memory</h2>
@@ -438,7 +514,7 @@
         <section class="card">
           <h2>Surprise, user key by user key</h2>
           <canvas id="loss" aria-label="Scrolling graph of prediction loss per user keystroke"></canvas>
-          <p class="legend">Machine insertions are left out, so it can't flatter itself. Dashed line = blind guessing.</p>
+          <p class="legend">Machine insertions are left out, so it can't flatter itself; the loss shown is the whole system, minute prior included when it is on. The surprise passed <em>up</em> is Layer 0's raw error, unflattered. Dashed line = blind guessing.</p>
         </section>
       </div>
 
@@ -459,6 +535,7 @@
           <span><b>64</b> hidden units, τ 0.12–5 s</span>
           <span><b>48 + 1 + 1</b> outputs (key + shift + when)</span>
           <span><b>11,252</b> weights + a cadence table</span>
+          <span><b style="color:var(--violet)">Layer 1</b> 32 liquid neurons, τ 10 s–10 min, replay 2.5 s</span>
         </div>
         <p><b>The machine.</b> A recurrent neural network with liquid time constants — the click neuron grown a memory, and a clock. Each key goes in as a one-hot signal for its <em>physical</em> key, a shifted bit, how long shift was held before it landed, and eight pause-tuned units encoding how long you waited. The 64 hidden units mix that with their own previous state, but that state is never frozen: every cycle it decays toward baseline, fast units forgetting in about a tenth of a second, slow units holding several seconds (median half-life 0.54&nbsp;s). So a pause is not dead air — confidence rises and falls during it, and after a long silence the predictions flatten toward your base rates because the context has genuinely drained away.</p>
         <p><b>Shift is a state, not a symbol — so the heads are hierarchical.</b> 95 symbols never become a flat 95-way guess. A base head gives 48 probabilities for the physical key, and a separate shift head gives P(shifted&nbsp;|&nbsp;context), both read off the same decaying state; a symbol's probability is the product, P(L) = P(l-key) × P(shifted), P(l) = P(l-key) × (1 − P(shifted)), and space, having no shifted twin, keeps its whole base probability. This is what makes rare keys learnable: capitals are maybe 2% of your keystrokes, but every l you ever type trains the l-key, and the small shift head only has to learn <em>when</em> you shift — after a period and space it spikes, mid-word it sits near zero, and its loss counts triple so it gets decisive fast instead of capping every symbol under the insert threshold. The known combinations cost no training data at all: shift+1&nbsp;=&nbsp;!, shift+/&nbsp;=&nbsp;?, shift+'&nbsp;=&nbsp;" are a layout table, facts about the keyboard, and physical keys are read by code through that table. A symbol like ! is then the 1-key arriving shifted — the network learns that you reach for it there, not what shift does to 1.</p>
@@ -467,7 +544,9 @@
         <p><b>The handoff — it waits for an actual pause.</b> Reaching your median beat is not a pause; half your keys arrive later than the median, so inserting there meant cutting in mid-word and doubling letters. Now, while your keys are arriving, insertion is fully inhibited — TYPING, HANDS OFF. The machine may only <em>begin</em> after no key from you for at least the caution multiple of your learned beat for that context (1.8× by default, 350&nbsp;ms minimum) <em>and</em> the timing head's P(you type this cycle) has peaked and is falling: you are overdue, not merely due. Any key from you stops it instantly. But the caution ends at the first symbol — it used to leak into the whole run as one clamped, metronome pace slower than your hands, and that was the bug.</p>
         <p><b>Cadence is learned jointly with the sequence.</b> Every uninterrupted interval between two of your keys is attributed to its exact transition — prev symbol to next symbol — and kept as a running median of your last 24 times through that digraph. Once a real pause gives the machine the floor, each following symbol is inserted after <em>your</em> learned interval for that specific transition: a digraph you roll through in 85&nbsp;ms gets 85&nbsp;ms, one you reach for in 190&nbsp;ms gets 190. Transitions are symbols, not keys, so ␣→L keeps the shift reach inside its own interval, distinct from ␣→l — and when the machine inserts a capital or a symbol it is one symbol at that learned interval, entering the network shifted, with your median shift lead, so the state after its capital looks like the state after yours. A transition you have never typed falls back to your mid-word or after-space cadence, then your overall cadence. There is no 200&nbsp;ms clamp anymore; the only floor is the screen refresh itself, and the gate fires half a cycle early so frame quantization doesn't shave your speed. Intervals over 1.5&nbsp;s are pauses, not cadence, and never enter the table. The pace-match slider sits at 1.00× — exactly you — and the parity strip shows your median interval and wpm beside the machine's in-run ones, plus the learned interval for the transition coming up and your recent actual times through it. Honestly stated, this cadence memory is an explicit table of medians beside the network, not hidden in its weights; the network's own timing head is the part that learns when in its weights, and the table is what lets the output move at the speed of your hands.</p>
         <p><b>Machine symbols are provisional, never ground truth.</b> A green dotted symbol is not trained on — the network never learns from its own guesses. If you type the same character it just inserted within 600&nbsp;ms, the two merge into one symbol, yours, and it trains as your key, so an anticipated letter can't become a double. If you type a different character right after and that key fits the sequence <em>before</em> the machine symbol far better than the one after it, the premature symbol is rewound first and your key trains on the clean sequence. Continuing past machine symbols, or leaving them alone, confirms them; backspacing one still rewinds it and sends a negative signal through the hierarchy — rejecting a machine L teaches "not shifted here" as well as "not this key". Training only ever uses your keys as targets, in a sequence with nothing unconfirmed in it.</p>
-        <p><b>The honest limits.</b> It learns <em>your sequences and your tempo</em> — repeated words, habits, the beat of your hands here — not language. Its memory is a few keys and a few seconds deep, teaching it one phrase partly erases another, and a long machine run teaches the timing head that you have gone quiet. That's not a flaw in the demo; that <em>is</em> what 11,252 weights can hold. A symbol you type once in a while, in a context it has never seen, it will not offer you — the hierarchy makes capitals and punctuation learnable from repetition, not known in advance. Nothing is saved: reset or reload and the brain is gone.</p>
+        <p><b>Layer 1 — the minute layer, actual neurons.</b> Everything above is the primary layer: 16&nbsp;ms cycles, syncing directly with your hands, forgetting in seconds. The violet layer sits one timescale up and is a second recurrent network, not a table: <b>32 liquid units</b> with time constants log-spread from 10&nbsp;seconds to 10&nbsp;minutes, decaying continuously between events. It never sees your keystroke stream. Its inputs are events — a completed word you typed yourself, the burst or rest it arrived in, corrections and overrides, and a summary of how surprised Layer 0 was by that word (keys with raw loss above 1.6, under about 20% on the key that landed; a key the fast layer called at 97% never travels up). A word is not an ID number: it enters as hashed spelling features — exact and lowercase word, character bigrams and trigrams, prefix, suffix — plus length, capitalization, digits and punctuation, so a word never seen before still lands near words that look like it, and a capitalized name shares most of its signal with other capitalized names. The output is a softmax over the session vocabulary as it grows, plus one extra unit for <em>a word I have never seen</em>, which is the target the first time a word ever appears — the neurons could not have named what they had never seen, and pretending otherwise would teach false confidence. Training is gradient descent on next-word prediction: each finished word takes an online step, backpropagating through the recent events <em>and through the decays between them</em>, and every 2.5 seconds in the background the recent minute is replayed once, gently, with its real intervals. What the hidden state holds is not a phrase table; it is whatever 32 decaying units found useful — topic, momentum, energy, in no labeled order. You can see it work as state rather than counts: in simulation, alternating “lauren is home” and “dinner is ready” left the same word <em>is</em> expecting <b>home at 88%</b> after Lauren and <b>ready at 93%</b> after dinner, because the units still held which topic you were in.</p>
+        <p><b>The downward prior is confidence-gated.</b> Longer-term data feeds in progressively as its own confidence increases, never all at once. The gate comes from the neurons' own distribution: how far the top word stands above chance, discounted by the entropy of the whole distribution. That sets the mixture, (1−a)&nbsp;Layer&nbsp;0 + a&nbsp;Layer&nbsp;1, with a capped at 75% so a slow layer can never fully bully a fast one. The output has deliberately no bias term, so a state drained by silence reads out as uniform — no state, no expectation. In simulation, “lauren is home” repeated eight times across about 45 seconds took the prior from 0% after one mention to 24%, 58%, then 73%; at a 600&nbsp;ms pause afterward Layer 0 alone sat at 49.3% and the prior lifted it to 84.9%, and on a real pause the same trained page inserted <b>“is home l”</b> with the prior on and <b>nothing</b> with it off. Eight brand-new words left P(new word) at 98% and the prior at zero; two competing endings split 51/48 and held the prior to 19%. Silence drains it in the open: state RMS 0.64 fell to 0.23 in three minutes and 0.06 in ten, the prior 72% to 13% to 1%. Unused weights are also eased toward zero with a ~20-minute constant, so the learning itself belongs to the session's recent life. The prior touches probabilities only — the pause gates, hands-off rule, provisional symbols and cadence below are untouched. Machine words are never trained on and never join the vocabulary; they are read as context only, integrated into a copy of the state so the prior can follow the screen during a run, with no gradient ever taken on them.</p>
+        <p><b>The honest limits.</b> It learns <em>your sequences and your tempo</em> — repeated words, habits, the beat of your hands here — not language. Layer 0's memory is a few keys and a few seconds deep, teaching it one phrase partly erases another, and a long machine run teaches the timing head that you have gone quiet. That's not a flaw in the demo; that <em>is</em> what 11,252 weights can hold. A symbol you type once in a while, in a context it has never seen, it will not offer you — the hierarchy makes capitals and punctuation learnable from repetition, not known in advance. Layer 1 is neurons now, with a neuron's faults: 32 units trained on a trickle of words, so it starts dumb, needs your minutes, and early on can memorize noise; hashed spelling has collisions, and its generalization is crude — similar-looking words, not similar-meaning ones, and only words you finished with a space this session can be predicted by name. The timeline and burst numbers are readouts only, but the cadence table under Layer 0 is still an explicit table of medians. The minute layer can be confidently wrong for minutes — repeat a phrase and it will lean toward it after you have moved on, until the state drains, the weights ease off, or you switch the prior off. There is no hour layer yet; this is two timescales, not a life. Nothing is saved: reset or reload and both layers are gone.</p>
       </section>
     </main>
 
@@ -1032,6 +1111,651 @@
       }
       function resetPausePeak() { pausePeakP = 0; pausePeakMs = 0; }
 
+      /* ============================================================
+         LAYER 1 — THE MINUTE LAYER, ACTUAL NEURONS
+
+         Layer 0 above syncs with your hands every ~16 ms and forgets
+         in seconds. This layer lives one timescale up: 32 recurrent
+         liquid units, time constants spread log-wide from 10 seconds
+         to 10 minutes, decaying continuously between the events it
+         is fed. The two directions of flow are the whole design:
+
+         UP, only summaries and surprise. Layer 1 never sees a
+         keystroke stream. Its inputs are events: a completed word
+         you typed yourself (hashed spelling features — whole word,
+         bigrams, trigrams, prefix, suffix — plus length,
+         capitalization, digits, punctuation), the burst or rest it
+         arrived in, corrections and overrides, and a summary of how
+         surprised Layer 0 was by that word. A key Layer 0 called at
+         97% is handled down there and never travels up — that is why
+         this scales: each layer throws away the predictable.
+
+         The neurons are trained the honest way, by gradient descent
+         on next-word prediction. The output is a softmax over the
+         session vocabulary as it grows, plus one extra unit for
+         "a word I have never seen", which is the target the first
+         time a word ever appears. Each completed user word takes an
+         online step, backpropagating through the recent events and
+         through the decays between them; every 2.5 s in the
+         background the recent minute is replayed once, gently. There
+         are no word counts anywhere in the expectation — the timeline
+         and burst numbers in the panel are readouts only. What the
+         hidden state holds is not a table of phrases; it is whatever
+         32 decaying units found useful — topic, momentum, energy,
+         in no labeled order.
+
+         DOWN, only confidence-gated priors. The prior's strength
+         comes from the neurons' own distribution: how far the top
+         word stands above chance, discounted by the entropy of the
+         whole distribution. One mention, a novel context, or two
+         competing phrases keep entropy high and the layer quiet; a
+         phrase repeated over a minute speaks at up to three quarters
+         of the mixture. Same manners as insertion, one layer up: it
+         touches probabilities only — every pause gate below is
+         exactly as it was.
+
+         Forgetting is in the state first: silence drains the units,
+         fast ones in seconds, slow ones in minutes, and because the
+         output has deliberately NO bias term, a drained state reads
+         out as uniform — no state, no expectation. Unused weights
+         are also eased toward zero with a ~20-minute constant at
+         each background retrain, so this layer's learning itself
+         belongs to the session's recent life, not forever.
+
+         Machine words are never trained on and never join the
+         vocabulary. They are read as context only — integrated into
+         a copy of the state so the prior can follow what is actually
+         on screen during a run — with no gradient ever taken on them.
+         ============================================================ */
+      var L1_H = 32;                 // recurrent liquid units
+      var L1_HASH = 48;              // hashed spelling features
+      var L1_IN = 64;                // 48 hash + 16 event/summary scalars
+      var L1_RETRAIN_MS = 2500;      // background cadence, vs L0's ~16 ms
+      var L1_WINDOW_MS = 12 * 60000; // events older than this are gone
+      var L1_REPLAY_MS = 60000;      // background replay: the recent minute
+      var L1_SURPRISE_LOSS = 1.6;    // L0 under ~20% on the key that landed
+      var L1_MAX_PRIOR = 0.75;       // a slow layer never fully bullies a fast one
+      var L1_WEIGHT_TAU_MS = 20 * 60000;  // unused weights ease toward zero
+      var L1_ONLINE_LR = 0.30, L1_ONLINE_PASSES = 2, L1_ONLINE_EVENTS = 24;
+      var L1_REPLAY_LR = 0.06;
+      /* Liquid time constants, minute scale: unit 0 forgets in ~10 s,
+         unit 31 holds ~10 minutes, log-spaced between — the same
+         trick as Layer 0, three orders of magnitude slower. */
+      var L1_TAUS = [];
+      for (var l1ti = 0; l1ti < L1_H; l1ti++) {
+        L1_TAUS.push(10000 * Math.pow(600000 / 10000, l1ti / (L1_H - 1)));
+      }
+      var l1Enabled = true;
+      var l1Wxh, l1Whh, l1Bh, l1Wout;    // l1Wout[0] is the new-word unit; NO output bias
+      var l1Vocab = [], l1VocabIndex = Object.create(null);  // you may type "constructor"
+      var l1Events = [];             // {kind, word, idx, novel, at, x} — events, not keys
+      var l1H = new Array(L1_H).fill(0), l1HAt = null;   // state as of the last event
+      var l1WordsTotal = 0, l1OnlineUpdates = 0, l1LastTrainLoss = null;
+      var l1LastHarvestedAt = null;
+      var l1Surprises = [], l1Corrections = [], l1Activity = {};
+      var l1KeysObserved = 0, l1SurpriseTotal = 0;
+      var l1WordSurprise = 0, l1WordLossSum = 0, l1WordKeyCount = 0;
+      var l1PendingRest = 0, l1CorrectionsSinceWord = 0;
+      var l1RetrainCount = 0, l1LastRetrainAt = null;
+      var l1Live = null, currentRawPred = null;
+      var l1LastUserAt = null, l1CurrentBurst = 0, l1BurstLengths = [], l1Rests = [];
+      var l1ContextCache = Object.create(null);
+
+      function l1NewOutputRow() {
+        var r = [];
+        for (var i = 0; i < L1_H; i++) r.push((rnd() * 2 - 1) * 0.05);
+        return r;
+      }
+      function initL1Brain() {
+        seed = 987654321;            // its own newborn, independent of Layer 0's
+        l1Wxh = mat(L1_H, L1_IN, 0.18);
+        l1Whh = mat(L1_H, L1_H, 0.10);
+        l1Bh = new Array(L1_H).fill(0);
+        l1Vocab = []; l1VocabIndex = Object.create(null);
+        l1Wout = [l1NewOutputRow()]; // just the new-word unit, until you finish a word
+        l1Events = [];
+        l1H = new Array(L1_H).fill(0); l1HAt = null;
+        l1WordsTotal = 0; l1OnlineUpdates = 0; l1LastTrainLoss = null;
+        l1LastHarvestedAt = null; l1ContextCache = Object.create(null);
+        l1Surprises = []; l1Corrections = []; l1Activity = {};
+        l1KeysObserved = 0; l1SurpriseTotal = 0;
+        l1WordSurprise = 0; l1WordLossSum = 0; l1WordKeyCount = 0;
+        l1PendingRest = 0; l1CorrectionsSinceWord = 0;
+        l1RetrainCount = 0; l1LastRetrainAt = null; l1Live = null;
+        l1LastUserAt = null; l1CurrentBurst = 0; l1BurstLengths = []; l1Rests = [];
+      }
+      function l1WeightCount() {
+        return L1_H * L1_IN + L1_H * L1_H + L1_H + l1Wout.length * L1_H;
+      }
+
+      /* ---------- event features ----------
+         A word is not an ID. It is hashed spelling: the exact word
+         and its lowercase form in several bins, character bigrams
+         and trigrams, prefix and suffix — so a word never seen
+         before still lands near words that look like it, and a
+         capitalized name shares most of its signal with other
+         capitalized names. Hash collisions are real and admitted
+         below; with 48 bins they are noise the units learn around.
+         Scalars 48-63: word event, length, Capitalized, ALL CAPS,
+         digit, punctuation, sentence end, Layer 0 surprise count,
+         Layer 0 mean loss, burst length, rest before the word,
+         corrections since the last word, recent activity,
+         correction event, machine rejected or overridden, after a
+         rest. */
+      function l1Hash(str, salt) {
+        var hh = (2166136261 ^ (salt >>> 0)) >>> 0;
+        for (var i = 0; i < str.length; i++) {
+          hh ^= str.charCodeAt(i);
+          hh = Math.imul(hh, 16777619) >>> 0;
+        }
+        return hh >>> 0;
+      }
+      function l1WordFeatures(word, summary) {
+        var x = new Array(L1_IN).fill(0);
+        var lower = word.toLowerCase(), s, i;
+        function add(key, w) { x[l1Hash(key, 0) % L1_HASH] += w; }
+        for (s = 0; s < 4; s++) x[l1Hash("w:" + word, s * 2654435761) % L1_HASH] += 0.9;
+        for (s = 0; s < 2; s++) x[l1Hash("l:" + lower, (s + 7) * 2654435761) % L1_HASH] += 0.55;
+        var padded = "^" + lower + "$", grams = [];
+        for (i = 0; i + 2 <= padded.length; i++) grams.push(padded.slice(i, i + 2));
+        grams.forEach(function (g) { add("2:" + g, 0.38 / Math.sqrt(Math.max(1, grams.length / 4))); });
+        grams = [];
+        for (i = 0; i + 3 <= padded.length; i++) grams.push(padded.slice(i, i + 3));
+        grams.forEach(function (g) { add("3:" + g, 0.30 / Math.sqrt(Math.max(1, grams.length / 4))); });
+        add("p:" + lower.slice(0, 3), 0.5);
+        add("s:" + lower.slice(-3), 0.5);
+        x[48] = 1;
+        x[49] = Math.min(1, word.length / 10);
+        x[50] = /^[A-Z]/.test(word) ? 1 : 0;
+        x[51] = /[A-Z]/.test(word) && word === word.toUpperCase() ? 1 : 0;
+        x[52] = /\d/.test(word) ? 1 : 0;
+        x[53] = /[^A-Za-z0-9]/.test(word) ? 1 : 0;
+        x[54] = /[.!?]$/.test(word) ? 1 : 0;
+        if (summary) {
+          x[55] = summary.surprise; x[56] = summary.loss; x[57] = summary.burst;
+          x[58] = summary.rest; x[59] = summary.corrections; x[60] = summary.activity;
+          x[63] = summary.afterRest;
+        }
+        return x;
+      }
+      function l1CorrectionFeatures(kind) {
+        var x = new Array(L1_IN).fill(0);
+        x[61] = 1;
+        x[62] = (kind === "rejected" || kind === "override") ? 1 : 0;
+        return x;
+      }
+      function l1Decay(hh, ms) {
+        if (!ms || ms <= 0) return hh.slice();
+        return hh.map(function (v, i) { return v * Math.exp(-ms / L1_TAUS[i]); });
+      }
+      /* One event integrated into the units. hPrev arrives ALREADY
+         decayed by the time since the last event — a word after a
+         three-minute rest meets a mostly drained state, exactly as
+         it should. */
+      function l1Integrate(x, hPrev) {
+        var out = new Array(L1_H);
+        for (var i = 0; i < L1_H; i++) {
+          var s = l1Bh[i], a = l1Wxh[i], b = l1Whh[i], j;
+          for (j = 0; j < L1_IN; j++) if (x[j]) s += a[j] * x[j];
+          for (j = 0; j < L1_H; j++) s += b[j] * hPrev[j];
+          out[i] = Math.tanh(s);
+        }
+        return out;
+      }
+      /* Softmax over [new word, ...session vocabulary], read off the
+         decayed state. No bias term, on purpose: when silence has
+         drained the units to zero this is exactly uniform, so the
+         layer cannot stay confident on nothing. */
+      function l1Distribution(hh) {
+        var z = l1Wout.map(function (row) {
+          var s = 0;
+          for (var j = 0; j < L1_H; j++) s += row[j] * hh[j];
+          return s;
+        });
+        var m = Math.max.apply(null, z), t = 0;
+        var p = z.map(function (v) { var e = Math.exp(v - m); t += e; return e; });
+        return p.map(function (v) { return v / t; });
+      }
+      function l1RecomputeState() {
+        var hh = new Array(L1_H).fill(0), prev = null;
+        l1Events.slice(-360).forEach(function (e) {
+          var dt = prev === null ? 0 : Math.max(0, e.at - prev);
+          hh = l1Integrate(e.x, l1Decay(hh, dt));
+          prev = e.at;
+        });
+        l1H = hh; l1HAt = prev;
+      }
+
+      /* Gradient descent on next-word prediction over a sequence of
+         events, backpropagating through time AND through the decays:
+         a unit that had forgotten by the time the next word arrived
+         gets almost no blame for missing it. Correction events are
+         integrated but never predicted. A word's first-ever
+         appearance grades the new-word unit, not the word — the
+         neurons could not have named what they had never seen, and
+         pretending otherwise would teach false confidence. */
+      function l1TrainSequence(seq, lr, passes, boostLatest) {
+        var wordCount = seq.filter(function (e) { return e.kind === "word"; }).length;
+        if (!seq.length || !wordCount) return null;
+        var lossSum = 0, lossN = 0;
+        for (var pass = 0; pass < passes; pass++) {
+          var hh = new Array(L1_H).fill(0), prev = null, cache = [];
+          seq.forEach(function (e) {
+            var dt = prev === null ? 0 : Math.max(0, e.at - prev);
+            var hDec = l1Decay(hh, dt);
+            cache.push({ e: e, dt: dt, hDec: hDec,
+                         p: e.kind === "word" ? l1Distribution(hDec) : null,
+                         h: l1Integrate(e.x, hDec) });
+            hh = cache[cache.length - 1].h; prev = e.at;
+          });
+          var gWxh = zeros(L1_H, L1_IN), gWhh = zeros(L1_H, L1_H);
+          var gBh = new Array(L1_H).fill(0), gWout = zeros(l1Wout.length, L1_H);
+          var dhFuture = new Array(L1_H).fill(0);
+          for (var t = cache.length - 1; t >= 0; t--) {
+            var c = cache[t], dhDec = new Array(L1_H).fill(0), i, j;
+            if (c.e.kind === "word") {
+              var target = c.e.novel ? 0 : c.e.idx + 1;
+              if (pass === passes - 1) {
+                lossSum += -Math.log(Math.max(c.p[target], 1e-9)); lossN++;
+              }
+              var w = (boostLatest && t === cache.length - 1 ? 2 : 1) / wordCount;
+              var dy = c.p.slice(); dy[target] -= 1;
+              for (i = 0; i < dy.length; i++) {
+                dy[i] *= w;
+                for (j = 0; j < L1_H; j++) {
+                  gWout[i][j] += dy[i] * c.hDec[j];
+                  dhDec[j] += l1Wout[i][j] * dy[i];
+                }
+              }
+            }
+            var dz = new Array(L1_H);
+            for (i = 0; i < L1_H; i++) {
+              dz[i] = dhFuture[i] * (1 - c.h[i] * c.h[i]);
+              gBh[i] += dz[i];
+              for (j = 0; j < L1_IN; j++) if (c.e.x[j]) gWxh[i][j] += dz[i] * c.e.x[j];
+              for (j = 0; j < L1_H; j++) gWhh[i][j] += dz[i] * c.hDec[j];
+            }
+            for (i = 0; i < L1_H; i++) for (j = 0; j < L1_H; j++) dhDec[j] += l1Whh[i][j] * dz[i];
+            dhFuture = dhDec.map(function (v, i2) { return v * Math.exp(-c.dt / L1_TAUS[i2]); });
+          }
+          var norm = 0;
+          [gWxh, gWhh, gWout].forEach(function (m) {
+            m.forEach(function (r) { r.forEach(function (v) { norm += v * v; }); });
+          });
+          gBh.forEach(function (v) { norm += v * v; });
+          norm = Math.sqrt(norm);
+          var step = lr * (norm > 4 ? 4 / norm : 1);
+          apply(l1Wxh, gWxh, step); apply(l1Whh, gWhh, step); apply(l1Wout, gWout, step);
+          for (var bi2 = 0; bi2 < L1_H; bi2++) l1Bh[bi2] -= step * gBh[bi2];
+        }
+        return lossN ? lossSum / lossN : null;
+      }
+
+      /* The stream as tokens. Evidence needs to know who typed each
+         symbol; context (what is on screen right now) does not. */
+      function streamTokens() {
+        var toks = [], cur = null;
+        stream.slice(-400).forEach(function (x) {
+          if (x.k === SPACE) {
+            if (cur) { cur.at = x.at; toks.push(cur); cur = null; }
+          } else {
+            if (!cur) cur = { text: "", allUser: true, at: x.at };
+            cur.text += KEYS[x.k];
+            cur.at = x.at;
+            if (x.source !== "user") cur.allUser = false;
+          }
+        });
+        return { done: toks, partial: cur };
+      }
+      /* A word you finished, harvested whole and taken as one event:
+         it joins the vocabulary if new, the neurons are graded on
+         it online, and only then is it integrated into the state
+         that predicts whatever comes next. */
+      function l1HarvestWord(at) {
+        var t = streamTokens();
+        var word = t.done[t.done.length - 1];
+        if (!word || !word.allUser || !word.text) return;
+        var idx = l1VocabIndex[word.text], novel = false;
+        if (idx === undefined) {
+          idx = l1Vocab.length;
+          l1Vocab.push(word.text);
+          l1VocabIndex[word.text] = idx;
+          l1Wout.push(l1NewOutputRow());   // the output grows by one unit
+          novel = true;
+        }
+        var recent = 0, sec = Math.floor(at / 1000);
+        for (var s = sec - 9; s <= sec; s++) recent += l1Activity[s] || 0;
+        l1Events.push({
+          kind: "word", word: word.text, idx: idx, novel: novel, at: at,
+          x: l1WordFeatures(word.text, {
+            surprise: Math.min(1, l1WordSurprise / 4),
+            loss: l1WordKeyCount ? Math.min(1, (l1WordLossSum / l1WordKeyCount) / 3) : 0,
+            burst: Math.min(1, Math.log1p(l1CurrentBurst) / Math.log1p(120)),
+            rest: Math.min(1, Math.log1p(l1PendingRest) / Math.log1p(60000)),
+            corrections: Math.min(1, l1CorrectionsSinceWord / 4),
+            activity: Math.min(1, recent / 80),
+            afterRest: l1PendingRest >= 2000 ? 1 : 0
+          })
+        });
+        l1WordsTotal++;
+        l1LastHarvestedAt = at;
+        if (!frozen) {
+          l1LastTrainLoss = l1TrainSequence(
+            l1Events.slice(-L1_ONLINE_EVENTS), L1_ONLINE_LR, L1_ONLINE_PASSES, true);
+          l1OnlineUpdates++;
+        }
+        l1RecomputeState();
+      }
+      function l1AddCorrectionEvent(at, kind) {
+        l1Events.push({ kind: "correction", at: at, x: l1CorrectionFeatures(kind) });
+        l1CorrectionsSinceWord++;
+        l1RecomputeState();
+      }
+      /* One user key, seen by Layer 1 only as summary: a tick of
+         activity, burst or rest, maybe surprise, maybe a finished
+         word. The key itself is Layer 0's business. */
+      function l1ObserveKey(k, at, rawLoss, item) {
+        l1KeysObserved++;
+        var sec = Math.floor(at / 1000);
+        l1Activity[sec] = (l1Activity[sec] || 0) + 1;
+        if (l1LastUserAt !== null && at - l1LastUserAt > 2000) {
+          l1Rests.push(at - l1LastUserAt);
+          if (l1Rests.length > 100) l1Rests.shift();
+          if (l1CurrentBurst) l1BurstLengths.push(l1CurrentBurst);
+          if (l1BurstLengths.length > 100) l1BurstLengths.shift();
+          l1CurrentBurst = 0;
+          l1PendingRest = at - l1LastUserAt;
+        }
+        l1CurrentBurst++;
+        l1LastUserAt = at;
+        if (rawLoss > L1_SURPRISE_LOSS) {
+          l1SurpriseTotal++;
+          l1Surprises.push({ at: at, loss: rawLoss });
+          if (k !== SPACE) l1WordSurprise++;
+        }
+        if (k !== SPACE) { l1WordLossSum += rawLoss; l1WordKeyCount++; }
+        if (item && item.override) {
+          l1Corrections.push({ at: at, kind: "override" });
+          l1AddCorrectionEvent(at, "override");
+        }
+        if (k === SPACE) {
+          l1HarvestWord(at);
+          l1WordSurprise = 0; l1WordLossSum = 0; l1WordKeyCount = 0;
+          l1PendingRest = 0; l1CorrectionsSinceWord = 0;
+        }
+      }
+      function l1ObserveBackspace(removed, at) {
+        var kind = removed.source === "machine" ? "rejected" : "backspace";
+        l1Corrections.push({ at: at, kind: kind });
+        /* Backspacing the space that finished a word un-finishes it:
+           the word event leaves the sequence (the vocabulary unit
+           stays — you did say it, then took it back). */
+        if (removed.k === SPACE) {
+          for (var i = l1Events.length - 1; i >= 0; i--) {
+            if (l1Events[i].kind === "word") {
+              if (at - l1Events[i].at < 30000) l1Events.splice(i, 1);
+              break;
+            }
+          }
+          l1LastHarvestedAt = null;
+          l1Events.forEach(function (e) { if (e.kind === "word") l1LastHarvestedAt = e.at; });
+        }
+        l1WordSurprise = 0; l1WordLossSum = 0; l1WordKeyCount = 0;
+        l1AddCorrectionEvent(at, kind);
+      }
+
+      /* The background retrain: every 2.5 s the recent minute of
+         events is replayed through the neurons once, gently, with
+         its real intervals and decays — consolidation, not a second
+         opinion. Unused weights ease toward zero by the time that
+         actually passed, so learning the session has moved on from
+         drains over tens of minutes instead of ruling forever. */
+      function l1Retrain(now) {
+        var dt = l1LastRetrainAt === null ? 0 : Math.max(0, now - l1LastRetrainAt);
+        l1LastRetrainAt = now;
+        l1RetrainCount++;
+        l1Events = l1Events.filter(function (e) { return now - e.at <= L1_WINDOW_MS; });
+        l1Surprises = l1Surprises.filter(function (e) { return now - e.at <= L1_WINDOW_MS; });
+        l1Corrections = l1Corrections.filter(function (e) { return now - e.at <= L1_WINDOW_MS; });
+        Object.keys(l1Activity).forEach(function (sec) {
+          if (now - sec * 1000 > L1_WINDOW_MS) delete l1Activity[sec];
+        });
+        if (dt > 0) {
+          var f = Math.exp(-dt / L1_WEIGHT_TAU_MS);
+          [l1Wxh, l1Whh, l1Wout].forEach(function (m) {
+            m.forEach(function (r) { for (var j = 0; j < r.length; j++) r[j] *= f; });
+          });
+          for (var i = 0; i < L1_H; i++) l1Bh[i] *= f;
+        }
+        var win = l1Events.filter(function (e) { return now - e.at <= L1_REPLAY_MS && e.at <= now; });
+        if (win.filter(function (e) { return e.kind === "word"; }).length >= 2) {
+          l1LastTrainLoss = l1TrainSequence(win, L1_REPLAY_LR, 1, false);
+        }
+        l1RecomputeState();
+        renderL1Model(now);
+      }
+
+      /* The state the prior is read from, at this moment: the trained
+         event state, plus any finished words on screen since the
+         last harvested one — machine, mixed, or pasted — integrated
+         as context only, then decayed by the silence up to now. No
+         gradient is ever taken on those words; they just keep the
+         neurons looking at the same screen you are. */
+      function l1LiveHidden(now, toks) {
+        var hh = l1H.slice(), at = l1HAt;
+        var context = toks.done.filter(function (tok) {
+          return l1LastHarvestedAt === null || tok.at > l1LastHarvestedAt;
+        }).slice(-10);
+        context.forEach(function (tok) {
+          var dt = at === null ? 0 : Math.max(0, tok.at - at);
+          var x = l1ContextCache[tok.text] ||
+            (l1ContextCache[tok.text] = l1WordFeatures(tok.text, null));
+          hh = l1Integrate(x, l1Decay(hh, dt));
+          at = Math.max(at === null ? tok.at : at, tok.at);
+        });
+        return { h: at === null ? hh : l1Decay(hh, Math.max(0, now - at)),
+                 context: context.map(function (tok) { return tok.text; }) };
+      }
+
+      /* What the neurons expect next, and how much they have earned
+         the right to say so. Candidates are vocabulary words that
+         continue the partial word on screen; their probabilities are
+         the neurons' raw softmax, never renormalized into false
+         confidence. The gate is the top word's distance above chance
+         discounted by the entropy of the whole distribution — a
+         drained state, a novel context, and a genuine coin-flip all
+         keep it near zero. No candidate, no prior. */
+      function l1Expectation(now) {
+        now = now === undefined ? performance.now() : now;
+        var t = streamTokens();
+        var partial = t.partial ? t.partial.text : "";
+        var prev = t.done.length ? t.done[t.done.length - 1].text : null;
+        var prev2 = t.done.length > 1 ? t.done[t.done.length - 2].text : null;
+        var live = l1LiveHidden(now, t);
+        var p = l1Distribution(live.h);
+        var entropy = 0;
+        p.forEach(function (v) { if (v > 0) entropy -= v * Math.log(v); });
+        var entropyNorm = p.length > 1 ? entropy / Math.log(p.length) : 1;
+        var rows = [{ label: "a new word", p: p[0], novel: true }];
+        l1Vocab.forEach(function (word, i) { rows.push({ label: word, p: p[i + 1] }); });
+        rows.sort(function (a, b) { return b.p - a.p; });
+        var cands = [];
+        l1Vocab.forEach(function (word, i) {
+          if (partial && word.indexOf(partial) !== 0) return;
+          cands.push({ word: word, p: p[i + 1] });
+        });
+        if (!cands.length || !stream.length) {
+          return { word: null, confidence: 0, alpha: 0, partial: partial, prev: prev,
+                   dist: null, hidden: live.h, context: live.context,
+                   pNovel: p[0], entropyNorm: entropyNorm, rows: rows };
+        }
+        cands.sort(function (a, b) { return b.p - a.p; });
+        var top = cands[0];
+        var chance = 1 / p.length;
+        var excess = Math.max(0, (top.p - chance) / (1 - chance));
+        var gate = excess * (0.30 + 0.70 * (1 - entropyNorm));
+        var mass = cands.reduce(function (a, c) { return a + c.p; }, 0);
+        var dist = new Array(V).fill(0);
+        if (mass > 0) {
+          cands.forEach(function (c) {
+            var ch = c.word.length > partial.length ? c.word[partial.length] : " ";
+            var idx = KEYS.indexOf(ch);
+            if (idx >= 0) dist[idx] += c.p / mass;
+          });
+        }
+        return {
+          word: top.word, confidence: top.p, gate: gate,
+          alpha: l1Enabled ? L1_MAX_PRIOR * gate : 0,
+          partial: partial, prev: prev, prev2: prev2, dist: dist,
+          rivals: cands.length, hidden: live.h, context: live.context,
+          pNovel: p[0], entropyNorm: entropyNorm, rows: rows
+        };
+      }
+      /* The downward prior, as a plain mixture so its strength
+         means what the panel says: (1-a) Layer 0 + a Layer 1. */
+      function applyL1Prior(raw, exp) {
+        if (!exp || !exp.alpha || !exp.dist) return raw.slice();
+        var a = exp.alpha;
+        return raw.map(function (p, i) { return (1 - a) * p + a * exp.dist[i]; });
+      }
+
+      /* The 32 units, glowing like Layer 0's — this pattern is the
+         minute layer's whole memory of the session's recent life. */
+      var l1HiddenCells = [];
+      for (var l1c = 0; l1c < L1_H; l1c++) {
+        var l1cell = document.createElement("i");
+        l1cell.title = "unit " + l1c + " · τ " +
+          (L1_TAUS[l1c] < 60000 ? Math.round(L1_TAUS[l1c] / 1000) + " s"
+                                : (L1_TAUS[l1c] / 60000).toFixed(1) + " min");
+        $("l1Hidden").appendChild(l1cell);
+        l1HiddenCells.push(l1cell);
+      }
+      function renderL1Model(now) {
+        $("l1Retrains").textContent = l1RetrainCount.toLocaleString();
+        $("l1WordsCount").textContent = l1WordsTotal.toLocaleString() +
+          " (" + l1Vocab.length + " distinct)";
+        $("l1BrainStats").innerHTML = "vocab <b>" + l1Vocab.length + " + new-word</b>" +
+          " · weights <b>" + l1WeightCount().toLocaleString() + "</b>" +
+          " · online updates <b>" + l1OnlineUpdates.toLocaleString() + "</b>" +
+          (l1LastTrainLoss === null ? "" : " · word loss <b>" + l1LastTrainLoss.toFixed(2) + "</b>");
+        $("l1SurpriseCount").innerHTML = l1KeysObserved
+          ? "surprise passed up <b>" + l1SurpriseTotal + " of " + l1KeysObserved + " keys</b> (" +
+            Math.round(l1SurpriseTotal / l1KeysObserved * 100) + "%) — the rest never left L0"
+          : "surprise passed up —";
+        var lastMin = function (list) { return list.filter(function (e) { return now - e.at <= 60000; }).length; };
+        $("l1Rhythm").innerHTML =
+          "<div><span>bursts this session</span><b>" + (l1BurstLengths.length + (l1CurrentBurst ? 1 : 0)) + "</b></div>" +
+          "<div><span>keys in this burst</span><b>" + l1CurrentBurst + "</b></div>" +
+          "<div><span>median burst</span><b>" + (l1BurstLengths.length ? Math.round(median(l1BurstLengths)) + " keys" : "—") + "</b></div>" +
+          "<div><span>median rest</span><b>" + (l1Rests.length ? fmtMs(median(l1Rests)) : "—") + "</b></div>" +
+          "<div><span>corrections, last min</span><b>" + lastMin(l1Corrections) + "</b></div>" +
+          "<div><span>surprise events, last min</span><b>" + lastMin(l1Surprises) + "</b></div>";
+        drawL1Timeline(now);
+      }
+      function drawL1Timeline(now) {
+        var cv = $("l1Timeline"), dpr = window.devicePixelRatio || 1;
+        var w = cv.clientWidth, ht = cv.clientHeight;
+        if (!w) return;
+        if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = ht * dpr; }
+        var g = cv.getContext("2d");
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        g.clearRect(0, 0, w, ht);
+        g.font = "10px 'IBM Plex Mono', monospace";
+        var SPAN = 60000, PAD = 8, BOT = 15;
+        function x(at) { return PAD + (1 - (now - at) / SPAN) * (w - PAD * 2); }
+        g.fillStyle = "#5c6672";
+        g.fillText("60s ago", PAD, ht - 4);
+        g.fillText("now", w - PAD - 20, ht - 4);
+        var bins = [], max = 1;
+        for (var i = 0; i < 60; i++) {
+          var sec = Math.floor((now - SPAN + i * 1000 + 500) / 1000);
+          bins.push(l1Activity[sec] || 0);
+          max = Math.max(max, bins[i]);
+        }
+        var bw = (w - PAD * 2) / 60;
+        g.fillStyle = "#b18cff";
+        bins.forEach(function (n, i) {
+          if (!n) return;
+          var bh2 = Math.max(3, n / max * (ht - BOT - 14));
+          g.fillRect(PAD + i * bw + 1, ht - BOT - bh2, Math.max(2, bw - 2), bh2);
+        });
+        g.fillStyle = "#f0b35e";
+        l1Surprises.forEach(function (e) {
+          if (now - e.at > SPAN) return;
+          g.beginPath(); g.arc(x(e.at), 8, 2.6, 0, 7); g.fill();
+        });
+        g.strokeStyle = "#ef7d6b"; g.lineWidth = 1.6;
+        l1Corrections.forEach(function (e) {
+          if (now - e.at > SPAN) return;
+          g.beginPath(); g.moveTo(x(e.at), ht - BOT); g.lineTo(x(e.at), ht - BOT - 10); g.stroke();
+        });
+        if (!l1KeysObserved) {
+          g.fillStyle = "#5c6672";
+          g.fillText("type for a minute — bursts, rests and surprise land here", 8, 20);
+        }
+      }
+      /* Live readout: the units themselves, what they expect, how
+         hard they are leaning on Layer 0, and the honest
+         before/after on the top symbol. */
+      var l1DistSignature = "";
+      function updateL1Live() {
+        var e = l1Live;
+        $("l1L0Cycles").textContent = cycles.toLocaleString();
+        var hh = e && e.hidden ? e.hidden : l1H;
+        for (var u = 0; u < L1_H; u++) {
+          var v = hh[u], a = Math.min(1, Math.abs(v));
+          l1HiddenCells[u].style.background = v >= 0
+            ? "rgba(177,140,255," + (0.07 + a * 0.93).toFixed(2) + ")"
+            : "rgba(107,155,240," + (0.07 + a * 0.93).toFixed(2) + ")";
+        }
+        var rms = Math.sqrt(hh.reduce(function (s, v) { return s + v * v; }, 0) / L1_H);
+        var fast = hh.slice(0, 8).reduce(function (s, v) { return s + Math.abs(v); }, 0) / 8;
+        var slow = hh.slice(-8).reduce(function (s, v) { return s + Math.abs(v); }, 0) / 8;
+        $("l1StateDetail").textContent = !l1Events.length
+          ? "state at rest — finish a word with a space and the units wake."
+          : "state RMS " + rms.toFixed(2) + " · fast units " + fast.toFixed(2) +
+            " · slow units " + slow.toFixed(2) +
+            " · entropy " + Math.round((e ? e.entropyNorm : 1) * 100) + "% of max";
+        var rows = e && e.rows ? e.rows.slice(0, 6) : [];
+        var sig = rows.map(function (r) { return r.label + ":" + Math.round(r.p * 200); }).join("|") +
+          ":" + l1Vocab.length;
+        if (sig !== l1DistSignature) {
+          l1DistSignature = sig;
+          $("l1Dist").innerHTML = !l1Vocab.length
+            ? '<span class="empty-note">nothing yet — finish a word with a space</span>'
+            : rows.map(function (r) {
+                return '<div class="row"><span class="w">' + esc(r.label) + "</span>" +
+                  '<span class="track"><i style="width:' + Math.max(2, r.p * 100).toFixed(0) + '%"></i></span>' +
+                  '<span class="n">' + (r.p * 100).toFixed(0) + "%</span></div>";
+              }).join("");
+        }
+        if (!e || !e.word) {
+          $("l1Expected").textContent = "—";
+          $("l1Conf").textContent = "0%";
+          $("l1PriorPct").textContent = "0%";
+          $("l1PriorBar").style.width = "0%";
+          $("l1ExpectDetail").textContent = !l1WordsTotal
+            ? "silent — no word events yet. Layer 0 runs on its own."
+            : "silent here — nothing in its vocabulary continues this. Layer 0 runs on its own.";
+          return;
+        }
+        var expectsNew = e.pNovel > e.confidence;
+        $("l1Expected").textContent = expectsNew ? "a new word" : e.word;
+        $("l1Conf").textContent = Math.round((expectsNew ? e.pNovel : e.confidence) * 100) + "%";
+        $("l1PriorPct").textContent = Math.round(e.alpha * 100) + "%" + (l1Enabled ? "" : " (off)");
+        $("l1PriorBar").style.width = (e.alpha * 100).toFixed(0) + "%";
+        var rawP = currentRawPred ? currentRawPred[currentTop] : 0;
+        $("l1ExpectDetail").textContent =
+          (e.prev ? "after “" + e.prev + "”" : "from the session state") +
+          (e.partial ? " · continuing “" + e.partial + "”" : " · at a word boundary") +
+          " · neurons: P(“" + e.word + "”) " + Math.round(e.confidence * 100) +
+          "%, P(new word) " + Math.round(e.pNovel * 100) +
+          "%, entropy " + Math.round(e.entropyNorm * 100) + "% of max" +
+          (e.alpha < 0.02 && l1Enabled ? " · too unsure to lean on Layer 0" : "") +
+          " · top symbol " + glyph(currentTop) + ": L0 alone " + (rawP * 100).toFixed(1) +
+          "% → with prior " + (currentConfidence * 100).toFixed(1) + "%";
+      }
+
       /* Advance the lived state to NOW: decay the hidden units by the
          real pause, re-read both heads off the decayed state. Called
          every cycle, keys or no keys — this is what makes confidence
@@ -1046,11 +1770,13 @@
         liveMemory = raw > 1e-9 ? Math.sqrt(left / raw) : 1;
         var liveParts = predictParts(hLive);
         currentPShift = liveParts.pShift;
-        currentPred = predict(hLive, liveParts);
+        currentRawPred = predict(hLive, liveParts);   // Layer 0 alone
+        l1Live = l1Expectation(now);
+        currentPred = applyL1Prior(currentRawPred, l1Live);
         currentTop = 0;
         for (var i = 1; i < V; i++) if (currentPred[i] > currentPred[currentTop]) currentTop = i;
         currentConfidence = currentPred[currentTop];
-        livePKey = stream.length ? timingP(livePause, lastIsSpace(), hLive, currentPred) : 0;
+        livePKey = stream.length ? timingP(livePause, lastIsSpace(), hLive, currentRawPred) : 0;  /* timing stays Layer 0 */
         /* Watch the timing head through this pause. You are only
            OVERDUE once its P(you type this cycle) has peaked and
            fallen clearly below that peak, and is still falling —
@@ -1177,6 +1903,7 @@
             : " · no shift gesture measured yet");
         updatePace();
         updateCounts();
+        updateL1Live();
       }
 
       /* Every gate is in armed, checked this cycle: confident, and
@@ -1553,6 +2280,7 @@
         if (!frozen) { moved = train(lr, { latestWeight: 1.8 }); lastKeyDelta = moved; }
         else { step.h = forwardStep(k, pauseMs, decayState(step.hPrev, pauseMs), step.shiftLeadMs); h = step.h; }
         lastKeyAt = item.at; lastUserAt = item.at; machineRun = false; resetPausePeak();
+        if (!item.paste) l1ObserveKey(k, item.at, loss, item);
         showLanded(k, true, "<b>merged, not doubled</b> — it anticipated your <b>" + esc(glyph(k)) +
           "</b> (" + (p[k] * 100).toFixed(1) + "%); one symbol, yours, trained as your key");
         updateCounts();
@@ -1609,7 +2337,9 @@
            never recorded as rhythm. */
         var rawPause = lastKeyAt === null ? null : Math.max(0, item.at - lastKeyAt);
         var pauseMs = !stream.length ? 0 : item.paste ? 200 : (rawPause || 0);
-        var p = predict(decayState(h, pauseMs));         // expected, on the decayed state
+        var pRaw = predict(decayState(h, pauseMs));      // Layer 0, on the decayed state
+        var p = applyL1Prior(pRaw, l1Expectation(item.at));     // + minute-layer prior, if earned
+        var rawLoss = -Math.log(Math.max(pRaw[k], 1e-9));  // surprise is L0's error, unflattered
         var ranked = p.map(function (x, i) { return i; }).sort(function (a, b) { return p[b] - p[a]; });
         var rank = ranked.indexOf(k) + 1;
         var loss = -Math.log(Math.max(p[k], 1e-9));
@@ -1667,6 +2397,9 @@
         h = hh;
         appendSymbol(k, source, item.at);
         resetPausePeak();
+        /* Up the hierarchy, summary only — and never from a paste,
+           which is not a minute of your behavior either. */
+        if (source === "user" && !item.paste) l1ObserveKey(k, item.at, rawLoss, item);
 
         var message;
         if (source === "machine") {
@@ -1702,6 +2435,7 @@
         if (steps.length) steps[steps.length - 1].target = null;
         h = steps.length ? steps[steps.length - 1].h.slice() : new Array(H).fill(0);
         lastKeyAt = item.at; lastUserAt = item.at; machineRun = false; resetPausePeak();
+        l1ObserveBackspace(removed, item.at);
 
         var moved = 0;
         if (removed.source === "machine") {
@@ -1797,10 +2531,13 @@
         g.fillStyle = "#f0b35e";
         g.fillText((machineRun ? "next " : "may speak ") + Math.round(speak) + "ms",
           Math.min(x(speak) + 4, w - 104), 16);
-        var sp = lastIsSpace(), conf = [], pk = [];
+        var sp = lastIsSpace(), conf = [], pk = [], confL1 = [];
         for (var i = 0; i <= 72; i++) {
           var ms = i / 72 * SPAN, hd = decayState(h, ms), pr = predict(hd);
           conf.push(Math.max.apply(null, pr));
+          /* the minute prior barely moves across three seconds —
+             that flatness against the green drain IS the hierarchy */
+          confL1.push(Math.max.apply(null, applyL1Prior(pr, l1Live)));
           pk.push(timingP(ms, sp, hd, pr));
         }
         function line(vals, color, width) {
@@ -1813,6 +2550,7 @@
         }
         line(pk, "#f0b35e", 1.8);
         line(conf, "#a6e36b", 2.2);
+        if (l1Live && l1Live.alpha > 0.01) line(confL1, "#b18cff", 2.2);
         /* now */
         var nx = x(livePause);
         g.strokeStyle = "rgba(232,236,241,0.45)"; g.lineWidth = 1;
@@ -1903,12 +2641,16 @@
         /* The state decays to now, the pause monitor is read, and
            only then may the machine type — after your real pause,
            never at your beat while your hands are still moving. */
+        /* Layer 1, in the background: one retrain per 2.5 s against
+           Layer 0's ~150 cycles in the same span. Frozen means frozen. */
+        if (!frozen && (l1LastRetrainAt === null || now - l1LastRetrainAt >= L1_RETRAIN_MS)) l1Retrain(now);
         confirmBySilence(now);
         refreshLive(now);
         if (maybeAutoInsert(now, lr)) hadAction = true;
 
         renderPreds(now);
         if (cycles % 4 === 0 || hadAction) drawPauseCurve();
+        if (cycles % 30 === 0) drawL1Timeline(now);   /* timeline scrolls; the model still retrains at 2.5 s */
 
         if (cycles % 4 === 0 || hadAction) {
           $("stCycle").textContent = cycles.toLocaleString();
@@ -1942,6 +2684,14 @@
         if (autoEnabled) awaitingCorrection = false;
         renderPreds();
       });
+      $("l1Toggle").addEventListener("click", function () {
+        l1Enabled = !l1Enabled;
+        this.setAttribute("aria-pressed", String(l1Enabled));
+        this.textContent = l1Enabled ? "Minute-layer prior on" : "Minute-layer prior off";
+        /* Harvesting and retraining continue either way, so on/off
+           compares the same evidence with and without the prior. */
+        renderPreds(); drawPauseCurve();
+      });
       $("freeze").addEventListener("click", function () {
         frozen = !frozen;
         this.setAttribute("aria-pressed", String(frozen));
@@ -1957,6 +2707,8 @@
         lastKeyAt = null; lastUserAt = null; machineRun = false; resetPausePeak();
         pauses = []; lastKeyDelta = null;
         digraphTimes = {}; userCadence = []; machineIntervals = [];
+        initL1Brain(); l1DistSignature = "";
+        renderL1Model(performance.now());
         shiftLeads = []; touchShift = false; if (!physicalShift) shiftDownAt = null; renderPad();
         typeEl.innerHTML = "";
         typeEl.classList.add("empty");
@@ -1965,9 +2717,11 @@
         $("accNum").textContent = "—"; $("lossNum").textContent = "—";
         updateRhythm(); renderPreds(); drawLoss(); drawPauseCurve();
       });
-      window.addEventListener("resize", function () { drawLoss(); drawPauseCurve(); });
+      window.addEventListener("resize", function () { drawLoss(); drawPauseCurve(); drawL1Timeline(performance.now()); });
 
       initBrain();
+      initL1Brain();
+      renderL1Model(performance.now());
       updateRhythm();
       renderPreds();
       drawLoss();

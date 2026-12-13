@@ -3584,9 +3584,6 @@
       initBrain();
       initL1Brain();
       initL2Brain();
-      try {
-        if (window.localStorage) window.localStorage.removeItem(L3_STORAGE_KEY);
-      } catch (err) {}
       loadL3Brain();
       renderL1Model(performance.now());
       renderL2Model(performance.now());

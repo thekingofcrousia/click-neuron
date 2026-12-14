@@ -692,7 +692,7 @@
         <p><b>Layers of awareness, grounded in the present moment.</b> Layer 0 lives in the 16&nbsp;ms refresh with 256 liquid units (τ 0.1–6&nbsp;s), hierarchical base+shift heads, a 386-input click-timing neuron, Adam adaptive updates, and an episodic replay buffer so teaching a new phrase does not erase the previous one. Above it, Layer 1 (128 units, τ 10&nbsp;s–10&nbsp;min) receives only completed words, burst/rest cadence, corrections, and L0 surprise — never predictable keystrokes — and learns next-word expectations with stem-sharing spelling features plus a learned 32-dim embedding per word, so words that behave alike in your sentences can come to resemble each other.</p>
         <p><b>Psychological mimicry across hours and sessions (Layers 2 &amp; 3).</b> Layer 2 (128 units, τ 10&nbsp;min–4&nbsp;hr) integrates clause/sentence boundaries, flow vs. hesitation telemetry, rhythm steadiness, correction clustering, capitalization/punctuation habits, and L1 surprise to infer your active cognitive mode and recurring phrase arcs. Layer 3 (64-dim Self vector) persists your baseline psychological profile, long-term word/phrase attractors, shift-lead habits, and per-digraph motor intervals across sessions; the full weight state lives in <code>IndexedDB</code> with the profile mirrored to <code>localStorage</code> (and can be exported/imported as JSON).</p>
         <p><b>Confidence fusion &amp; present-moment grounding.</b> Instead of washing out agreement with a flat average, active layers combine via novelty-safe, confidence-gated log-linear consensus: when Layer 0, 1, 2, and 3 agree, confidence locks in sharply and drives auto-insertion at your exact learned digraph rhythm. When Layer 0 encounters an unexpected keystroke, a <em>present-moment pivot</em> signal immediately damps stale upper-layer priors so the machine turns with your attention instead of fighting you.</p>
-        <p><b>Capacity, honestly.</b> This expansion (L0 256 · L1 128 + 32-dim embeddings · L2 128 · L3 64-dim) gives composition somewhere to live, but capacity without your data only memorizes harder, and data without capacity hits a ceiling — they must grow together. Growth thresholds: at ~10k lifetime words this size is well-fed; past ~50k words, widen L1/embeddings again; past ~200k, widen L0/L2 and lengthen replay. Novel sentences come from varied repetition — same bones, different flesh — not from unit count alone. Weights persist in IndexedDB on this device only; wipe clears both stores.</p>
+        <p><b>Capacity, honestly.</b> This expansion (L0 256 · L1 128 + 32-dim embeddings · L2 128 · L3 64-dim) gives composition somewhere to live, but capacity without your data only memorizes harder, and data without capacity hits a ceiling — they must grow together. Growth thresholds: at ~10k lifetime words this size is well-fed; past ~50k words, widen L1/embeddings again; past ~200k, widen L0/L2 and lengthen replay. Novel sentences come from varied repetition — same bones, different flesh — not from unit count alone. Weights persist in IndexedDB on this device only; wipe clears both stores. No random distribution anywhere: initialization is deterministic structured patterns, output heads start at zero, and insertion requires evidence from your keys in context, not confidence alone — in untrained territory it says it doesn't know yet and stays silent. Nothing is masked.</p>
       </section>
     </main>
 
@@ -825,12 +825,24 @@
         return out;
       }
 
-      /* ---------- small deterministic RNG, so reset is a true newborn ---------- */
-      var seed = 1;
-      function rnd() { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; }
-      function mat(r, c, s) {
+      /* ---------- deterministic structured initialization ----------
+         No random distribution anywhere. Units are diversified by
+         design: each weight is a fixed sinusoid pattern of its row,
+         column, and a per-matrix phase, fan-in scaled by the caller.
+         Symmetry is broken by structure, not dice, and every fresh
+         start is identical. Output heads start at zero (below), so
+         no symbol or word has an unearned advantage at birth. */
+      function structVal(i, j, phase) {
+        return 0.62 * Math.sin((i + 1) * 12.9898 + (j + 1) * 78.233 + phase) +
+               0.38 * Math.sin((i + 1) * 3.7 - (j + 1) * 9.13 + phase * 1.7);
+      }
+      function mat(r, c, s, phase) {
         var m = [];
-        for (var i = 0; i < r; i++) { var row = []; for (var j = 0; j < c; j++) row.push((rnd() * 2 - 1) * s); m.push(row); }
+        for (var i = 0; i < r; i++) {
+          var row = [];
+          for (var j = 0; j < c; j++) row.push(structVal(i, j, phase || 0) * s);
+          m.push(row);
+        }
         return m;
       }
       function zeros(r, c) {
@@ -880,14 +892,12 @@
       var TIMING_DIM = 16 + 16 + 1 + H + V + 2; // 386 at H=256
 
       function initBrain() {
-        seed = 1234567;
-        Wxh = mat(H, I, 0.22);
-        Whh = mat(H, H, 0.057);   // fan-in scaled for H=256
-        Why = mat(VB, H, 0.071);
+        Wxh = mat(H, I, 0.22, 0.0);
+        Whh = mat(H, H, 0.057, 2.39);   // fan-in scaled for H=256
+        Why = zeros(VB, H);              // output head: zero, uniform at birth
         bh = new Array(H).fill(0);
         by = new Array(VB).fill(0);
-        Wshift = [];
-        for (var si = 0; si < H; si++) Wshift.push((rnd() * 2 - 1) * 0.071);
+        Wshift = new Array(H).fill(0);   // shift head: zero weights
         bShift = -2;                // newborn prior: ~12% of keys shifted, context to learn
         timingW = new Array(TIMING_DIM).fill(0);
         timingB = -3;               // newborn guess: ~5% per cycle, a key every ~340 ms
@@ -1112,7 +1122,7 @@
         /* Episodic consolidation replay: protect earlier phrases while learning new ones */
         l0TrainCalls++;
         if (!opts.isReplay && rejected === null && l0Episodes.length >= 2 && l0TrainCalls % 4 === 0) {
-          var ep = l0Episodes[Math.floor(Math.random() * l0Episodes.length)];
+          var ep = l0Episodes[(l0TrainCalls >> 2) % l0Episodes.length]; // deterministic rotation, no dice
           moved += train(lr * 0.45, { window: ep, passes: 1, isReplay: true });
         }
 
@@ -1359,21 +1369,27 @@
       var l1LiveCacheKey = "", l1LiveCacheVal = null;
 
       function l1NewOutputRow() {
-        var r = [];
-        for (var i = 0; i < L1_H; i++) r.push((rnd() * 2 - 1) * 0.035);
-        return r;
+        return new Array(L1_H).fill(0);   // word head: zero, no unearned favorite
       }
-      function l1NewEmbedding() {
-        var e = [];
-        for (var i = 0; i < L1_EMB; i++) e.push((rnd() * 2 - 1) * 0.08);
+      /* Embedding born from the word's own spelling: a fixed sinusoid
+         pattern of its characters, so the same word always starts at
+         the same place and similar spellings start nearby. Learning
+         moves it from there; nothing is rolled. */
+      function l1NewEmbedding(word) {
+        var e = [], w = String(word || "");
+        for (var i = 0; i < L1_EMB; i++) {
+          var acc = 0;
+          for (var c = 0; c < w.length; c++)
+            acc += Math.sin((w.charCodeAt(c) + 1) * (0.37 + i * 0.11) + c * 1.31);
+          e.push(0.08 * Math.tanh(acc / Math.max(1, Math.sqrt(w.length))));
+        }
         return e;
       }
       function l1NewEmbAdam() { return { m: new Array(L1_EMB).fill(0), v: new Array(L1_EMB).fill(0), t: 0 }; }
       function l1NewAdamRow() { return { m: new Array(L1_H).fill(0), v: new Array(L1_H).fill(0) }; }
       function initL1Brain() {
-        seed = 987654321;
-        l1Wxh = mat(L1_H, L1_IN, 0.11);
-        l1Whh = mat(L1_H, L1_H, 0.057);
+        l1Wxh = mat(L1_H, L1_IN, 0.11, 4.71);
+        l1Whh = mat(L1_H, L1_H, 0.057, 1.13);
         l1Bh = new Array(L1_H).fill(0);
         l1Vocab = []; l1VocabIndex = Object.create(null);
         l1Emb = []; l1EmbAdam = [];
@@ -1618,7 +1634,7 @@
           idx = l1Vocab.length;
           l1Vocab.push(word.text);
           l1VocabIndex[word.text] = idx;
-          l1Emb.push(l1NewEmbedding());
+          l1Emb.push(l1NewEmbedding(word.text));
           l1EmbAdam.push(l1NewEmbAdam());
           l1Wout.push(l1NewOutputRow());
           l1Adam.Wout.push(l1NewAdamRow());
@@ -1849,11 +1865,10 @@
       var presentPivot = 0; // 0 = centered/aligned, 1 = sudden surprise pivot in present moment
 
       function initL2Brain() {
-        seed = 24681357;
-        l2Wxh = mat(L2_H, L2_IN, 0.16);
-        l2Whh = mat(L2_H, L2_H, 0.045);   // fan-in scaled for 128
+        l2Wxh = mat(L2_H, L2_IN, 0.16, 5.93);
+        l2Whh = mat(L2_H, L2_H, 0.045, 3.17);   // fan-in scaled for 128
         l2Bh = new Array(L2_H).fill(0);
-        l2Wstruct = mat(5, L2_H, 0.037);
+        l2Wstruct = zeros(5, L2_H);             // structural head: zero at birth
         l2H = new Array(L2_H).fill(0); l2HAt = null;
         l2Episodes = 0; l2LastRetrainAt = null;
         l2RecentIntervals = []; l2WordLens = []; l2KeyLosses = [];
@@ -2100,7 +2115,8 @@
           wordBigrams: {},
           wordTrigrams: {},
           digraphs: {},
-          shiftLeads: []
+          shiftLeads: [],
+          evidence: { symbolSeen: new Array(V).fill(0), trans1: {}, trans2: {} }
         };
       }
       var L3_DIM = 64;
@@ -2117,6 +2133,23 @@
         if (!Array.isArray(l3State.shiftLeads)) l3State.shiftLeads = [];
         if (typeof l3State.traits.sentenceDoubleSpaces !== "number") l3State.traits.sentenceDoubleSpaces = 0;
         if (typeof l3State.traits.sentenceSingleSpaces !== "number") l3State.traits.sentenceSingleSpaces = 0;
+        /* Evidence counts (for the insertion gate). Older profiles
+           have none: seed them from the digraphs already earned, so
+           a trained machine is not made mute by the new gate. */
+        var ev = l3State.evidence;
+        if (!ev || !Array.isArray(ev.symbolSeen) || !ev.trans1 || !ev.trans2) {
+          ev = { symbolSeen: new Array(V).fill(0), trans1: {}, trans2: {} };
+          Object.keys(l3State.digraphs).forEach(function (key) {
+            var parts = key.split(">");
+            if (parts.length !== 2) return;
+            var n = (l3State.digraphs[key] && l3State.digraphs[key].n) || 0;
+            ev.trans1[key] = n;
+            var to = parseInt(parts[1], 10);
+            if (to >= 0 && to < V) ev.symbolSeen[to] += n;
+          });
+          l3State.evidence = ev;
+        }
+        while (ev.symbolSeen.length < V) ev.symbolSeen.push(0);
       }
       /* 64-dim episode vector: style scalars + pooled L2 + pooled L1. */
       function l3EpisodeVector(feat) {
@@ -2175,6 +2208,15 @@
           pruneMap(l3State.wordBigrams, 1200);
           pruneMap(l3State.wordTrigrams, 1200);
           pruneMap(l3State.digraphs, 600);
+          if (l3State.evidence) {
+            ["trans1", "trans2"].forEach(function (mk) {
+              var map = l3State.evidence[mk], keys = Object.keys(map);
+              if (keys.length > 4000) {
+                keys.sort(function (a, b) { return map[b] - map[a]; });
+                for (var pi = 4000; pi < keys.length; pi++) delete map[keys[pi]];
+              }
+            });
+          }
           l3State.shiftLeads = shiftLeads.slice(-80);
           if (window.localStorage) {
             window.localStorage.setItem(L3_STORAGE_KEY, JSON.stringify(l3State));
@@ -2312,6 +2354,22 @@
       }
       function l3ObserveKey(k, at) {
         l3State.lifeKeys++;
+        /* Evidence: what your fingers have actually shown it.
+           Symbol counts and exact context transitions, from your
+           keys only — machine symbols never manufacture evidence. */
+        var evd = l3State.evidence;
+        if (evd) {
+          evd.symbolSeen[k] = (evd.symbolSeen[k] || 0) + 1;
+          var sn = stream.length;
+          if (sn >= 2) {
+            var t1 = stream[sn - 2].k + ">" + k;
+            evd.trans1[t1] = (evd.trans1[t1] || 0) + 1;
+          }
+          if (sn >= 3) {
+            var t2 = stream[sn - 3].k + "," + stream[sn - 2].k + ">" + k;
+            evd.trans2[t2] = (evd.trans2[t2] || 0) + 1;
+          }
+        }
         /* Sentence spacing is a rhythm signature the word-token layers
            cannot see (spaces are their delimiters), so L3 counts it
            directly from your keys: . ? ! + space + space = double,
@@ -2325,6 +2383,27 @@
           }
         }
         l3Dirty = true;
+      }
+      /* The evidence gate. Confidence alone is not permission:
+         the machine may insert only where your keys have given it
+         evidence — this symbol typed by you, in this context or
+         one very like it. Nothing is masked; every symbol remains
+         possible and its probability is shown honestly. In
+         untrained territory it simply does not know yet, and
+         silence is the truthful output. */
+      var currentEvidence = { n: 0, symbol: 0, trans1: 0, trans2: 0, ok: false };
+      function evidenceFor(k) {
+        var out = { n: 0, symbol: 0, trans1: 0, trans2: 0, ok: false };
+        if (!l3State || !l3State.evidence) return out;
+        var evd = l3State.evidence, sn = stream.length;
+        out.symbol = evd.symbolSeen[k] || 0;
+        if (sn >= 1) out.trans1 = evd.trans1[stream[sn - 1].k + ">" + k] || 0;
+        if (sn >= 2) out.trans2 = evd.trans2[stream[sn - 2].k + "," + stream[sn - 1].k + ">" + k] || 0;
+        out.n = out.trans2 * 2 + out.trans1;
+        out.ok = out.symbol >= 2 &&
+          (out.trans2 >= 1 || out.trans1 >= 2 ||
+           (out.symbol >= 10 && l3State.lifeKeys >= 300));
+        return out;
       }
       function sentenceDoubleSpaceProb() {
         if (!l3State || !l3State.traits) return { p: 0.5, n: 0 };
@@ -2799,6 +2878,7 @@
         currentTop = 0;
         for (var i = 1; i < V; i++) if (currentPred[i] > currentPred[currentTop]) currentTop = i;
         currentConfidence = currentPred[currentTop];
+        currentEvidence = evidenceFor(currentTop);
         livePKey = stream.length ? timingP(livePause, lastIsSpace(), hLive, currentRawPred) : 0;  /* timing stays Layer 0 */
         /* Watch the timing head through this pause. You are only
            OVERDUE once its P(you type this cycle) has peaked and
@@ -2813,7 +2893,7 @@
         livePauseDetected = !!(stream.length && !machineRun &&
           liveSinceUser >= livePauseNeeded && livePFalling);
         var canAct = autoEnabled && stream.length && !awaitingCorrection && now >= overrideUntil;
-        var confident = currentConfidence > threshold();
+        var confident = currentConfidence > threshold() && currentEvidence.ok;
         /* Beginning a run and continuing one are different gates:
            beginning needs your real pause; continuing needs only
            the pace, because the pause was already proven. Any key
@@ -2864,7 +2944,7 @@
       function fmtMs(ms) { return ms === null ? "—" : ms >= 1000 ? (ms / 1000).toFixed(2) + " s" : Math.round(ms) + " ms"; }
       function updateHandoff() {
         var now = performance.now();
-        var confident = currentConfidence > threshold();
+        var confident = currentConfidence > threshold() && currentEvidence.ok;
         var speaking = machineRun && confident && autoEnabled;
         var state = now < overrideUntil ? "override" :
           (armed || speaking) ? "inserting" :
@@ -2880,6 +2960,7 @@
           state === "typing" ? "TYPING — HANDS OFF" :
           yielded ? "YIELDED" :
           awaitingCorrection ? "WAITING FOR YOU" :
+          (livePauseDetected && !currentEvidence.ok) ? "DON'T KNOW YET" :
           livePauseDetected ? "PAUSE DETECTED" : "WAITING FOR YOU";
         $("handoffDetail").textContent =
           !stream.length ? "type — the clock starts with your first key" :
@@ -2891,9 +2972,13 @@
           awaitingCorrection ? "machine symbol rejected · waiting for your correction" :
           state === "typing" ? "your keys are arriving · insertion inhibited, whatever the confidence (" + conf +
             ") · a pause means " + fmtMs(livePauseNeeded) + " of silence" :
-          livePauseDetected ? "real pause · but confidence " + conf + " is under " + limit + " · your cue" :
+          (livePauseDetected && !currentEvidence.ok) ? "real pause · evidence n=" + currentEvidence.n +
+            " for " + glyph(currentTop) + " here — not enough of your keys in this context yet · your cue" :
+          livePauseDetected ? "real pause · but confidence " + conf + " is under " + limit +
+            " · evidence n=" + currentEvidence.n + " · your cue" :
           liveSinceUser >= livePauseNeeded ? "silence long enough, but the timing head still expects you · waiting for it to fall" :
-          "confidence " + conf + " · may speak above " + limit + " after a " + fmtMs(livePauseNeeded) + " pause · your cue";
+          "confidence " + conf + " · evidence n=" + currentEvidence.n +
+          " · may speak above " + limit + " after a " + fmtMs(livePauseNeeded) + " pause · your cue";
         /* the pause monitor, plain numbers */
         $("pmSince").textContent = stream.length ? fmtMs(liveSinceUser) : "—";
         $("pmNeed").textContent = fmtMs(livePauseNeeded) + " (" + caution().toFixed(1) + "× your " +

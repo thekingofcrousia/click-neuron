@@ -258,7 +258,7 @@
       /* ---- brain strip + loss ---- */
       .lower { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; margin-top: 14px; }
       @media (max-width: 760px) { .lower { grid-template-columns: 1fr; } }
-      #hidden { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; }
+      #hidden { display: grid; grid-template-columns: repeat(32, 1fr); gap: 3px; }
       #hidden i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a1f26; }
       .legend { font-size: 11.5px; color: var(--faint); margin-top: 9px; }
       .legend .p { color: var(--lime); } .legend .n { color: var(--blue); }
@@ -293,7 +293,7 @@
       .l1-list .n { text-align: right; color: var(--faint); }
       .l1-list .empty-note, .l1-rhythm .empty-note { color: var(--faint); font-size: 12px; }
       .l1-sub { margin-top: 10px; }
-      #l1Hidden { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+      #l1Hidden { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; }
       #l1Hidden i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a1f26; }
       #l1StateDetail { font-size: 11.5px; color: var(--faint); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
 
@@ -331,7 +331,7 @@
       .l2-grid h3 { margin: 0 0 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
       #l2Mode { font-size: 20px; font-weight: 700; color: var(--cyan); line-height: 1.25; }
       .l2-bar i { background: var(--cyan); }
-      #l2Hidden { display: grid; grid-template-columns: repeat(12, 1fr); gap: 4px; }
+      #l2Hidden { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; }
       #l2Hidden i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a1f26; }
       #l2StateDetail, #l2MotifDetail { font-size: 11.5px; color: var(--faint); margin: 8px 0 0; font-variant-numeric: tabular-nums; }
       .l2-motifs .track i { background: var(--cyan); }
@@ -352,7 +352,7 @@
       .l3-grid h3 { margin: 0 0 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
       #l3AlignNum { font-size: 24px; font-weight: 700; color: var(--rose); line-height: 1.2; font-variant-numeric: tabular-nums; }
       .l3-bar i { background: var(--rose); }
-      #l3Hidden { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
+      #l3Hidden { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; }
       #l3Hidden i { display: block; aspect-ratio: 1; border-radius: 3px; background: #1a1f26; }
       .l3-traits .row { display: grid; grid-template-columns: 1.1fr 1fr 48px; gap: 8px; align-items: center; padding: 3px 0; font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; }
       .l3-traits .track { height: 7px; background: #090b0d; border: 1px solid var(--line); border-radius: 4px; }
@@ -420,7 +420,7 @@
 
       <p class="lede">
         Type — shift, capitals, digits, symbols and all. Four nested timescales of awareness, centered in the present moment.
-        <span class="dim">Try <b>Lauren. Lauren. Lauren.</b> in a steady rhythm, then stop. While your hands are moving it keeps hands off; only a real pause lets it speak, typing at <em>your</em> exact digraph intervals and shift lead. Above <b style="color:var(--lime)">Layer 0</b> (128 fast units, 0.1–6 s, Adam + episodic replay) sit <b style="color:var(--violet)">Layer 1</b> (64 minute units, 10 s–10 min), <b style="color:var(--cyan)">Layer 2</b> (48 hour/episode units tracking your psychological state, flow, and phrase motifs, 10 min–4 hr), and <b style="color:var(--rose)">Layer 3</b> (your persistent Self — saved across reloads in <code>localStorage</code>). Predictable keys stay below; only surprise, bursts, rests, and style climb up, and higher layers send priors down only as their confidence and alignment with your present moment earn it.</span>
+        <span class="dim">Try <b>Lauren. Lauren. Lauren.</b> in a steady rhythm, then stop. While your hands are moving it keeps hands off; only a real pause lets it speak, typing at <em>your</em> exact digraph intervals and shift lead. Above <b style="color:var(--lime)">Layer 0</b> (256 fast units, 0.1–6 s, Adam + episodic replay) sit <b style="color:var(--violet)">Layer 1</b> (128 minute units, 10 s–10 min), <b style="color:var(--cyan)">Layer 2</b> (128 hour/episode units tracking your psychological state, flow, and phrase motifs, 10 min–4 hr), and <b style="color:var(--rose)">Layer 3</b> (your persistent Self — saved across reloads in <code>IndexedDB</code>, profile mirrored to <code>localStorage</code>). Predictable keys stay below; only surprise, bursts, rests, and style climb up, and higher layers send priors down only as their confidence and alignment with your present moment earn it.</span>
       </p>
 
       <section class="handoff" id="handoff" data-state="waiting" aria-label="Auto-insert handoff">
@@ -543,7 +543,7 @@
 
       <section class="card layer1" aria-label="Layer 1, the minute layer">
         <div class="l1-head">
-          <h2>Layer 1 — the minute layer · 64 liquid neurons · summaries up, priors down</h2>
+          <h2>Layer 1 — the minute layer · 128 liquid neurons · summaries up, priors down</h2>
           <button class="btn" id="l1Toggle" aria-pressed="true">Minute-layer prior on</button>
         </div>
         <div class="l1-stats">
@@ -568,7 +568,7 @@
             <div class="l1-list" id="l1Dist"><span class="empty-note">nothing yet — finish a word with a space</span></div>
           </div>
           <div>
-            <h3>64 liquid units — topic, momentum, energy</h3>
+            <h3>128 liquid units — topic, momentum, energy</h3>
             <div id="l1Hidden" aria-hidden="true"></div>
             <p id="l1StateDetail">state at rest — finish a word with a space and the units wake.</p>
             <p class="legend">Top-left units forget in ~10 seconds, bottom-right hold ~10 minutes, draining in real time while silent. <span style="color:var(--violet)">violet = positive</span>, <span class="n" style="color:var(--blue)">blue = negative</span>.</p>
@@ -583,7 +583,7 @@
 
       <section class="card layer2" aria-label="Layer 2, the hour and psychological episode layer">
         <div class="l2-head">
-          <h2>Layer 2 — the hour / episode layer · 48 liquid neurons · psychological state &amp; thought arcs</h2>
+          <h2>Layer 2 — the hour / episode layer · 128 liquid neurons · psychological state &amp; thought arcs</h2>
           <button class="btn" id="l2Toggle" aria-pressed="true">Episode-layer prior on</button>
         </div>
         <div class="l2-stats">
@@ -603,7 +603,7 @@
             <div class="l1-list l2-motifs" id="l2Motifs"><span class="empty-note">none yet — phrase motifs emerge over minutes</span></div>
           </div>
           <div>
-            <h3>48 liquid units — mood, tempo, style posture</h3>
+            <h3>128 liquid units — mood, tempo, style posture</h3>
             <div id="l2Hidden" aria-hidden="true"></div>
             <p id="l2StateDetail">episode state at rest — updates at clause boundaries and rests.</p>
             <p class="legend">Time constants 10 minutes to 4 hours. Feeds only on L1 surprise, flow tempo, correction clustering, punctuation &amp; case habits. <span style="color:var(--cyan)">cyan = positive</span>, <span class="n" style="color:var(--blue)">blue = negative</span>.</p>
@@ -640,21 +640,21 @@
             <div class="l1-list l3-attractors" id="l3Attractors"><span class="empty-note">none consolidated yet</span></div>
           </div>
           <div>
-            <h3>16-unit identity manifold &amp; trait profile</h3>
+            <h3>64-dim identity manifold &amp; trait profile</h3>
             <div id="l3Hidden" aria-hidden="true"></div>
             <div class="l3-traits" id="l3Traits" style="margin-top:10px;"></div>
           </div>
           <div>
             <h3>Persistent motor &amp; style signature</h3>
             <div class="rhythm-rows" id="l3Signature"></div>
-            <p class="legend">Persisted in <code>localStorage</code>. On topic pivots or L0 surprise, present-moment evidence overrides stale habits automatically until all layers realign.</p>
+            <p class="legend">Weights, embeddings and profile persist in <code>IndexedDB</code> (profile mirrored to <code>localStorage</code> for migration/fallback). On topic pivots or L0 surprise, present-moment evidence overrides stale habits automatically until all layers realign.</p>
           </div>
         </div>
       </section>
 
       <div class="lower">
         <section class="card">
-          <h2>Hidden layer — 128 units of memory (Layer 0)</h2>
+          <h2>Hidden layer — 256 units of memory (Layer 0)</h2>
           <div id="hidden" aria-hidden="true"></div>
           <p class="legend">This glow pattern <em>is</em> everything Layer 0 remembers right now — and it fades in real time. Top-left units forget in ~0.1 s, bottom-right hold ~6 s. Pause three seconds and watch it go dark, fast units first. <span class="p">green = firing positive</span>, <span class="n">blue = negative</span>.</p>
         </section>
@@ -683,14 +683,16 @@
         <h2>What this actually is — 4-layer scaling architecture</h2>
         <div class="counts">
           <span><b>95</b> symbols = 48 keys × shift</span>
-          <span><b style="color:var(--lime)">Layer 0</b> 128 units, τ 0.1–6 s, BPTT 14, Adam + replay</span>
-          <span><b style="color:var(--violet)">Layer 1</b> 64 units, τ 10 s–10 min, Adam, replay 2.0 s</span>
-          <span><b style="color:var(--cyan)">Layer 2</b> 48 units, τ 10 min–4 hr, psychological mode + motifs</span>
-          <span><b style="color:var(--rose)">Layer 3</b> Persistent Self in <code>localStorage</code> + digraph parity</span>
+          <span><b style="color:var(--lime)">Layer 0</b> 256 units, τ 0.1–6 s, BPTT 14, Adam + replay</span>
+          <span><b style="color:var(--violet)">Layer 1</b> 128 units + 32-dim learned word embeddings, τ 10 s–10 min, Adam, replay 2.0 s</span>
+          <span><b style="color:var(--cyan)">Layer 2</b> 128 units, τ 10 min–4 hr, psychological mode + motifs</span>
+          <span><b style="color:var(--rose)">Layer 3</b> 64-dim persistent Self in <code>IndexedDB</code> + digraph parity</span>
+          <span id="capacityReadout">capacity —</span>
         </div>
-        <p><b>Layers of awareness, grounded in the present moment.</b> Layer 0 lives in the 16&nbsp;ms refresh with 128 liquid units (τ 0.1–6&nbsp;s), hierarchical base+shift heads, a 258-input click-timing neuron, Adam adaptive updates, and an episodic replay buffer so teaching a new phrase does not erase the previous one. Above it, Layer 1 (64 units, τ 10&nbsp;s–10&nbsp;min) receives only completed words, burst/rest cadence, corrections, and L0 surprise — never predictable keystrokes — and learns next-word expectations with stem-sharing spelling features.</p>
-        <p><b>Psychological mimicry across hours and sessions (Layers 2 &amp; 3).</b> Layer 2 (48 units, τ 10&nbsp;min–4&nbsp;hr) integrates clause/sentence boundaries, flow vs. hesitation telemetry, rhythm steadiness, correction clustering, capitalization/punctuation habits, and L1 surprise to infer your active cognitive mode and recurring phrase arcs. Layer 3 persists your baseline psychological profile, long-term word/phrase attractors, shift-lead habits, and per-digraph motor intervals across sessions in <code>localStorage</code> (and can be exported/imported as JSON).</p>
+        <p><b>Layers of awareness, grounded in the present moment.</b> Layer 0 lives in the 16&nbsp;ms refresh with 256 liquid units (τ 0.1–6&nbsp;s), hierarchical base+shift heads, a 386-input click-timing neuron, Adam adaptive updates, and an episodic replay buffer so teaching a new phrase does not erase the previous one. Above it, Layer 1 (128 units, τ 10&nbsp;s–10&nbsp;min) receives only completed words, burst/rest cadence, corrections, and L0 surprise — never predictable keystrokes — and learns next-word expectations with stem-sharing spelling features plus a learned 32-dim embedding per word, so words that behave alike in your sentences can come to resemble each other.</p>
+        <p><b>Psychological mimicry across hours and sessions (Layers 2 &amp; 3).</b> Layer 2 (128 units, τ 10&nbsp;min–4&nbsp;hr) integrates clause/sentence boundaries, flow vs. hesitation telemetry, rhythm steadiness, correction clustering, capitalization/punctuation habits, and L1 surprise to infer your active cognitive mode and recurring phrase arcs. Layer 3 (64-dim Self vector) persists your baseline psychological profile, long-term word/phrase attractors, shift-lead habits, and per-digraph motor intervals across sessions; the full weight state lives in <code>IndexedDB</code> with the profile mirrored to <code>localStorage</code> (and can be exported/imported as JSON).</p>
         <p><b>Confidence fusion &amp; present-moment grounding.</b> Instead of washing out agreement with a flat average, active layers combine via novelty-safe, confidence-gated log-linear consensus: when Layer 0, 1, 2, and 3 agree, confidence locks in sharply and drives auto-insertion at your exact learned digraph rhythm. When Layer 0 encounters an unexpected keystroke, a <em>present-moment pivot</em> signal immediately damps stale upper-layer priors so the machine turns with your attention instead of fighting you.</p>
+        <p><b>Capacity, honestly.</b> This expansion (L0 256 · L1 128 + 32-dim embeddings · L2 128 · L3 64-dim) gives composition somewhere to live, but capacity without your data only memorizes harder, and data without capacity hits a ceiling — they must grow together. Growth thresholds: at ~10k lifetime words this size is well-fed; past ~50k words, widen L1/embeddings again; past ~200k, widen L0/L2 and lengthen replay. Novel sentences come from varied repetition — same bones, different flesh — not from unit count alone. Weights persist in IndexedDB on this device only; wipe clears both stores.</p>
       </section>
     </main>
 
@@ -712,7 +714,7 @@
                  press is a timed gesture, not free) + 8 pause units.
                  Shift HELD is also a live bit into the timing head
                  every cycle, with how long it has been held.
-         Hidden  64 : tanh, recurrent, LIQUID — every unit decays
+         Hidden 256 : tanh, recurrent, LIQUID — every unit decays
                       toward baseline with its own time constant,
                       tau 120 ms (fast) to 5 s (slow). The state is
                       never frozen between keys; a pause drains it.
@@ -740,17 +742,17 @@
                       the machine spends YOUR learned interval for each
                       transition, unclamped. A capital or symbol the
                       machine inserts is ONE symbol at that interval.
-         Weights    : 64*58 + 64*64 + 64 + 48*64 + 48 + 65 + 195
-                      = 11,252
+         Weights    : 256*58 + 256*256 + 256 + 48*256 + 48 + 257 + 387
+                      = 93,924 (Layer 0 alone)
 
          Every cycle: state decays by real elapsed time, timing head
          trains on key/no-key, insertion gates are checked. A key
          landing also backprops base + shift error through the last
          8 keys AND through the decays between them.
          ============================================================ */
-      var H = 128;                           // hidden units (scaled from 64)
-      var BPTT = 14;                         // steps of backprop through time
-      var PASSES = 2;                        // gradient passes per key (+ episodic replay)
+      var H = 256;                           // hidden units (expanded 64 -> 128 -> 256)
+      var BPTT = 14;                         // steps of backprop through time (256 units: depth traded for cycle budget; L1 holds word context)
+      var PASSES = 1;                        // gradient passes per key at H=256 (Adam lr scaled up; + episodic replay every 4th key)
       var DECAY = 0.000008;                  // gentle idle-cycle weight regularization rate
       /* The layout table. 48 physical base keys, and what shift does
          to each, aligned character for character: shift+1 = !,
@@ -795,7 +797,7 @@
         return (shifted && ms > 0) ? Math.min(1, Math.log1p(ms) / Math.log1p(600)) : 0;
       }
 
-      /* Liquid time constants: unit 0 forgets in ~100 ms, unit 127
+      /* Liquid time constants: unit 0 forgets in ~100 ms, unit 255
          holds ~6 s, log-spaced between. Median half-life ~0.54 s. */
       var TAUS = [];
       for (var ti = 0; ti < H; ti++) TAUS.push(100 * Math.pow(6000 / 100, ti / (H - 1)));
@@ -818,7 +820,9 @@
          at its own rate for exactly as long as the pause has lasted. */
       function decayState(hh, ms) {
         if (!ms || ms <= 0) return hh.slice();
-        return hh.map(function (v, i) { return v * Math.exp(-ms / TAUS[i]); });
+        var out = new Array(hh.length);
+        for (var i = 0; i < hh.length; i++) out[i] = hh[i] * Math.exp(-ms / TAUS[i]);
+        return out;
       }
 
       /* ---------- small deterministic RNG, so reset is a true newborn ---------- */
@@ -838,12 +842,14 @@
       /* ---------- Adam helper (shared across Layer 0 & Layer 1) ---------- */
       function makeAdamMat(r, c) { return { m: zeros(r, c), v: zeros(r, c) }; }
       function makeAdamVec(n) { return { m: new Array(n).fill(0), v: new Array(n).fill(0) }; }
-      function adamStepMat(W, G, st, lrStep, b1, b2, invB1, invB2) {
+      function adamStepMat(W, G, st, lrStep, b1, b2, invB1, invB2, gScale) {
+        gScale = gScale === undefined ? 1 : gScale;
         var m = st.m, v = st.v;
         for (var i = 0; i < W.length; i++) {
           var Wi = W[i], Gi = G[i], mi = m[i], vi = v[i];
           for (var j = 0; j < Wi.length; j++) {
-            var g = Gi[j];
+            var g = Gi[j] * gScale;
+            if (g === 0 && mi[j] === 0 && vi[j] === 0) continue;
             mi[j] = b1 * mi[j] + (1 - b1) * g;
             vi[j] = b2 * vi[j] + (1 - b2) * g * g;
             var mh = mi[j] * invB1, vh = vi[j] * invB2;
@@ -851,10 +857,11 @@
           }
         }
       }
-      function adamStepVec(W, G, st, lrStep, b1, b2, invB1, invB2) {
+      function adamStepVec(W, G, st, lrStep, b1, b2, invB1, invB2, gScale) {
+        gScale = gScale === undefined ? 1 : gScale;
         var m = st.m, v = st.v;
         for (var i = 0; i < W.length; i++) {
-          var g = G[i];
+          var g = G[i] * gScale;
           m[i] = b1 * m[i] + (1 - b1) * g;
           v[i] = b2 * v[i] + (1 - b2) * g * g;
           var mh = m[i] * invB1, vh = v[i] * invB2;
@@ -865,22 +872,22 @@
       /* ---------- the brain (Layer 0) ---------- */
       var Wxh, Whh, Why, bh, by;   // base-key network weights
       var Wshift, bShift;           // shift head: P(shifted | context)
-      var timingW, timingB;         // timing head: 258 weights + bias
+      var timingW, timingB;         // timing head: TIMING_DIM weights + bias
       var h;                        // hidden state as of the last symbol (raw, undecayed)
       var steps;                    // {input, pauseMs, hPrev, h, target, targetPauseMs, source}
-      var l0Adam, l0AdamT = 0;      // Adam moments for fast, stable convergence
+      var l0Adam, l0AdamT = 0, l0TrainCalls = 0, l0Grad = null;
       var l0Episodes = [];          // recent clean user windows for consolidation replay
-      var TIMING_DIM = 16 + 16 + 1 + H + V + 2; // 258
+      var TIMING_DIM = 16 + 16 + 1 + H + V + 2; // 386 at H=256
 
       function initBrain() {
         seed = 1234567;
         Wxh = mat(H, I, 0.22);
-        Whh = mat(H, H, 0.08);
-        Why = mat(VB, H, 0.10);
+        Whh = mat(H, H, 0.057);   // fan-in scaled for H=256
+        Why = mat(VB, H, 0.071);
         bh = new Array(H).fill(0);
         by = new Array(VB).fill(0);
         Wshift = [];
-        for (var si = 0; si < H; si++) Wshift.push((rnd() * 2 - 1) * 0.10);
+        for (var si = 0; si < H; si++) Wshift.push((rnd() * 2 - 1) * 0.071);
         bShift = -2;                // newborn prior: ~12% of keys shifted, context to learn
         timingW = new Array(TIMING_DIM).fill(0);
         timingB = -3;               // newborn guess: ~5% per cycle, a key every ~340 ms
@@ -919,14 +926,14 @@
         var f = d.slice();
         d.forEach(function (x) { f.push(afterSpace ? x : 0); });  // after-space beat, its own units
         f.push(afterSpace ? 1 : 0);
-        hLive.forEach(function (v) { f.push(v * 0.22); });         // sequence context (norm-matched for H=128)
+        hLive.forEach(function (v) { f.push(v * 0.156); });        // sequence context (norm-matched for H=256)
         /* WHAT is coming, in full: the symbol head's distribution on
            this same decayed state. */
         (pred || predict(hLive)).forEach(function (pr) { f.push(pr); });
         f.push(shiftIsHeld() ? 1 : 0);
         f.push(shiftIsHeld() && shiftDownAt !== null
           ? Math.min(1, Math.log1p(Math.max(0, performance.now() - shiftDownAt)) / Math.log1p(800)) : 0);
-        return f;                                                   // 258 features
+        return f;                                                   // TIMING_DIM features
       }
       function timingP(tMs, afterSpace, hLive, pred) {
         var f = timingFeatures(tMs, afterSpace, hLive, pred), z = timingB;
@@ -949,8 +956,8 @@
       function predictParts(hh) {
         var z = new Array(VB), m = -1e9, i, j;
         for (i = 0; i < VB; i++) {
-          var s = by[i];
-          for (j = 0; j < H; j++) s += Why[i][j] * hh[j];
+          var s = by[i], row = Why[i];
+          for (j = 0; j < H; j++) s += row[j] * hh[j];
           z[i] = s; if (s > m) m = s;
         }
         var t = 0;
@@ -1000,9 +1007,14 @@
             hpRaw = hh;
           });
 
-          var gWxh = zeros(H, I), gWhh = zeros(H, H), gWhy = zeros(VB, H);
-          var gbh = new Array(H).fill(0), gby = new Array(VB).fill(0);
-          var gWshift = new Array(H).fill(0), gbShift = 0;
+          if (!l0Grad) l0Grad = { Wxh: zeros(H, I), Whh: zeros(H, H), Why: zeros(VB, H),
+                                  bh: new Array(H), by: new Array(VB), Wshift: new Array(H) };
+          var gWxh = l0Grad.Wxh, gWhh = l0Grad.Whh, gWhy = l0Grad.Why;
+          gWxh.forEach(function (r) { r.fill(0); });
+          gWhh.forEach(function (r) { r.fill(0); });
+          gWhy.forEach(function (r) { r.fill(0); });
+          var gbh = l0Grad.bh.fill(0), gby = l0Grad.by.fill(0);
+          var gWshift = l0Grad.Wshift.fill(0), gbShift = 0;
           var dhNext = new Array(H).fill(0);
           var n = win.length, i, j, t;
 
@@ -1033,38 +1045,46 @@
             var dh = dhNext.slice(), dhPred = new Array(H).fill(0);
             for (i = 0; i < VB; i++) {
               gby[i] += dy[i];
-              for (j = 0; j < H; j++) { gWhy[i][j] += dy[i] * c.hPred[j]; dhPred[j] += Why[i][j] * dy[i]; }
+              var dyi = dy[i], gRow = gWhy[i], wRow = Why[i], hp2 = c.hPred;
+              for (j = 0; j < H; j++) { gRow[j] += dyi * hp2[j]; dhPred[j] += wRow[j] * dyi; }
             }
             gbShift += dShift;
             for (j = 0; j < H; j++) { gWshift[j] += dShift * c.hPred[j]; dhPred[j] += Wshift[j] * dShift; }
             for (j = 0; j < H; j++) dh[j] += dhPred[j] * Math.exp(-c.predPause / TAUS[j]);
             var pf = pauseFeatures(c.s.pauseMs);
             var dz = new Array(H);
+            var inSym = SYMBOLS[c.s.input];
+            var leadF = leadFeature(c.s.shiftLeadMs || 0, inSym.shift);
             for (i = 0; i < H; i++) {
-              dz[i] = dh[i] * (1 - c.h[i] * c.h[i]);
-              gbh[i] += dz[i];
-              var inSym = SYMBOLS[c.s.input];
-              gWxh[i][inSym.base] += dz[i];
-              gWxh[i][SHIFT_IN] += dz[i] * inSym.shift;
-              gWxh[i][LEAD_IN] += dz[i] * leadFeature(c.s.shiftLeadMs || 0, inSym.shift);
-              for (var q = 0; q < 8; q++) gWxh[i][PAUSE_IN + q] += dz[i] * pf[q];
-              for (j = 0; j < H; j++) gWhh[i][j] += dz[i] * c.hPrev[j];
+              var dzi = dh[i] * (1 - c.h[i] * c.h[i]);
+              dz[i] = dzi;
+              gbh[i] += dzi;
+              var gxRow = gWxh[i];
+              gxRow[inSym.base] += dzi;
+              gxRow[SHIFT_IN] += dzi * inSym.shift;
+              gxRow[LEAD_IN] += dzi * leadF;
+              for (var q = 0; q < 8; q++) gxRow[PAUSE_IN + q] += dzi * pf[q];
+              var ghRow = gWhh[i], hpv = c.hPrev;
+              for (j = 0; j < H; j++) ghRow[j] += dzi * hpv[j];
             }
             dhNext = new Array(H).fill(0);
-            for (i = 0; i < H; i++) for (j = 0; j < H; j++) dhNext[j] += Whh[i][j] * dz[i];
+            for (i = 0; i < H; i++) {
+              var wRow2 = Whh[i], dzi2 = dz[i];
+              for (j = 0; j < H; j++) dhNext[j] += wRow2[j] * dzi2;
+            }
             for (j = 0; j < H; j++) dhNext[j] *= Math.exp(-c.s.pauseMs / TAUS[j]);
           }
 
-          var norm = 0;
-          [gWxh, gWhh, gWhy].forEach(function (m) { m.forEach(function (r) { r.forEach(function (x) { norm += x * x; }); }); });
-          gbh.forEach(function (x) { norm += x * x; });
-          gby.forEach(function (x) { norm += x * x; });
-          gWshift.forEach(function (x) { norm += x * x; });
-          norm += gbShift * gbShift;
+          var norm = gbShift * gbShift, gm, gr;
+          for (gm = 0; gm < 3; gm++) {
+            var mat2 = gm === 0 ? gWxh : gm === 1 ? gWhh : gWhy;
+            for (i = 0; i < mat2.length; i++) { gr = mat2[i]; for (j = 0; j < gr.length; j++) norm += gr[j] * gr[j]; }
+          }
+          for (i = 0; i < H; i++) norm += gbh[i] * gbh[i] + gWshift[i] * gWshift[i];
+          for (i = 0; i < VB; i++) norm += gby[i] * gby[i];
           norm = Math.sqrt(norm);
           var clip = norm > 5 ? 5 / norm : 1;
           if (clip < 1) {
-            [gWxh, gWhh, gWhy].forEach(function (m) { m.forEach(function (r) { for (j = 0; j < r.length; j++) r[j] *= clip; }); });
             for (i = 0; i < H; i++) { gbh[i] *= clip; gWshift[i] *= clip; }
             for (i = 0; i < VB; i++) gby[i] *= clip;
             gbShift *= clip;
@@ -1074,12 +1094,12 @@
           var b1 = 0.65, b2 = 0.985;
           var invB1 = 1 / (1 - Math.pow(b1, l0AdamT));
           var invB2 = 1 / (1 - Math.pow(b2, l0AdamT));
-          var lrHidden = lr * 0.026;
-          var lrOut = lr * 0.011;
-          var lrShift = lr * 0.036;
-          adamStepMat(Wxh, gWxh, l0Adam.Wxh, lrHidden, b1, b2, invB1, invB2);
-          adamStepMat(Whh, gWhh, l0Adam.Whh, lrHidden, b1, b2, invB1, invB2);
-          adamStepMat(Why, gWhy, l0Adam.Why, lrOut, b1, b2, invB1, invB2);
+          var lrHidden = lr * 0.042;
+          var lrOut = lr * 0.018;
+          var lrShift = lr * 0.058;
+          adamStepMat(Wxh, gWxh, l0Adam.Wxh, lrHidden, b1, b2, invB1, invB2, clip);
+          adamStepMat(Whh, gWhh, l0Adam.Whh, lrHidden, b1, b2, invB1, invB2, clip);
+          adamStepMat(Why, gWhy, l0Adam.Why, lrOut, b1, b2, invB1, invB2, clip);
           adamStepVec(bh, gbh, l0Adam.bh, lrHidden, b1, b2, invB1, invB2);
           adamStepVec(by, gby, l0Adam.by, lrOut, b1, b2, invB1, invB2);
           adamStepVec(Wshift, gWshift, l0Adam.Wshift, lrShift, b1, b2, invB1, invB2);
@@ -1090,7 +1110,8 @@
         }
 
         /* Episodic consolidation replay: protect earlier phrases while learning new ones */
-        if (!opts.isReplay && rejected === null && l0Episodes.length >= 2) {
+        l0TrainCalls++;
+        if (!opts.isReplay && rejected === null && l0Episodes.length >= 2 && l0TrainCalls % 4 === 0) {
           var ep = l0Episodes[Math.floor(Math.random() * l0Episodes.length)];
           moved += train(lr * 0.45, { window: ep, passes: 1, isReplay: true });
         }
@@ -1132,12 +1153,14 @@
          regularization — every weight eases a hair toward zero. (The
          timing head still trains: no-key IS evidence.) */
       function decayWeights(lr) {
-        var f = lr * DECAY, sq = 0;
-        [Wxh, Whh, Why].forEach(function (m) {
-          m.forEach(function (r) {
-            for (var j = 0; j < r.length; j++) { sq += r[j] * r[j]; r[j] *= (1 - f); }
-          });
-        });
+        var f = lr * DECAY, sq = 0, keep = 1 - f;
+        for (var mi = 0; mi < 3; mi++) {
+          var m = mi === 0 ? Wxh : mi === 1 ? Whh : Why;
+          for (var i2 = 0; i2 < m.length; i2++) {
+            var r = m[i2];
+            for (var j = 0; j < r.length; j++) { sq += r[j] * r[j]; r[j] *= keep; }
+          }
+        }
         for (var i = 0; i < H; i++) { sq += Wshift[i] * Wshift[i]; Wshift[i] *= (1 - f); }
         return f * Math.sqrt(sq);
       }
@@ -1294,11 +1317,16 @@
       function resetPausePeak() { pausePeakP = 0; pausePeakMs = 0; }
 
       /* ============================================================
-         LAYER 1 — THE MINUTE LAYER, ACTUAL NEURONS (64 UNITS)
+         LAYER 1 — THE MINUTE LAYER, ACTUAL NEURONS (128 UNITS)
+         + learned 32-dim word embeddings: words that fill the same
+         slots in your sentences learn to resemble each other, which
+         is the mechanism of novel combination.
          ============================================================ */
-      var L1_H = 64;                 // scaled from 32
+      var L1_H = 128;                // expanded 32 -> 64 -> 128
       var L1_HASH = 96;              // hashed spelling + stem bins
-      var L1_IN = 120;               // 96 hash + 24 event/summary scalars
+      var L1_EMB = 32;               // learned embedding dims per word
+      var L1_EMB_OFF = 120;          // embedding starts after hash+scalars
+      var L1_IN = 120 + L1_EMB;      // 96 hash + 24 scalars + 32 embedding
       var L1_RETRAIN_MS = 2000;      // background cadence, vs L0's ~16 ms
       var L1_WINDOW_MS = 12 * 60000; // events older than this are gone
       var L1_REPLAY_MS = 90000;      // background replay: the recent 1.5 minutes
@@ -1313,8 +1341,9 @@
       }
       var l1Enabled = true;
       var l1Wxh, l1Whh, l1Bh, l1Wout;    // l1Wout[0] is the new-word unit; NO output bias
-      var l1Adam, l1AdamT = 0;
+      var l1Adam, l1AdamT = 0, l1Grad = null;
       var l1Vocab = [], l1VocabIndex = Object.create(null);
+      var l1Emb = [], l1EmbAdam = [];   // per-word learned embedding + Adam state
       var l1Events = [];
       var l1H = new Array(L1_H).fill(0), l1HAt = null;
       var l1WordsTotal = 0, l1OnlineUpdates = 0, l1LastTrainLoss = null;
@@ -1331,16 +1360,23 @@
 
       function l1NewOutputRow() {
         var r = [];
-        for (var i = 0; i < L1_H; i++) r.push((rnd() * 2 - 1) * 0.05);
+        for (var i = 0; i < L1_H; i++) r.push((rnd() * 2 - 1) * 0.035);
         return r;
       }
+      function l1NewEmbedding() {
+        var e = [];
+        for (var i = 0; i < L1_EMB; i++) e.push((rnd() * 2 - 1) * 0.08);
+        return e;
+      }
+      function l1NewEmbAdam() { return { m: new Array(L1_EMB).fill(0), v: new Array(L1_EMB).fill(0), t: 0 }; }
       function l1NewAdamRow() { return { m: new Array(L1_H).fill(0), v: new Array(L1_H).fill(0) }; }
       function initL1Brain() {
         seed = 987654321;
-        l1Wxh = mat(L1_H, L1_IN, 0.14);
-        l1Whh = mat(L1_H, L1_H, 0.08);
+        l1Wxh = mat(L1_H, L1_IN, 0.11);
+        l1Whh = mat(L1_H, L1_H, 0.057);
         l1Bh = new Array(L1_H).fill(0);
         l1Vocab = []; l1VocabIndex = Object.create(null);
+        l1Emb = []; l1EmbAdam = [];
         l1Wout = [l1NewOutputRow()];
         l1AdamT = 0;
         l1Adam = {
@@ -1360,7 +1396,13 @@
         l1LiveCacheKey = ""; l1LiveCacheVal = null;
       }
       function l1WeightCount() {
-        return L1_H * L1_IN + L1_H * L1_H + L1_H + l1Wout.length * L1_H;
+        return L1_H * L1_IN + L1_H * L1_H + L1_H + l1Wout.length * L1_H +
+          l1Emb.length * L1_EMB;
+      }
+      function totalWeightCount() {
+        var l0 = H * I + H * H + H + VB * H + VB + H + 1 + TIMING_DIM + 1;
+        var l2 = L2_H * L2_IN + L2_H * L2_H + L2_H + 5 * L2_H;
+        return l0 + l1WeightCount() + l2;
       }
 
       function l1Hash(str, salt) {
@@ -1403,6 +1445,12 @@
           x[109] = summary.rest; x[110] = summary.corrections; x[111] = summary.activity;
           x[114] = summary.afterRest; x[115] = summary.tempoRatio || 0;
           x[116] = summary.jitter || 0;
+        }
+        /* Learned embedding for this exact word (zeros if unseen yet —
+           spelling hash still carries a novel word). */
+        var embIdx = l1VocabIndex[word];
+        if (embIdx !== undefined && l1Emb[embIdx]) {
+          for (var d = 0; d < L1_EMB; d++) x[L1_EMB_OFF + d] = l1Emb[embIdx][d];
         }
         return x;
       }
@@ -1456,13 +1504,25 @@
           seq.forEach(function (e) {
             var dt = prev === null ? 0 : Math.max(0, e.at - prev);
             var hDec = l1Decay(hh, dt);
-            cache.push({ e: e, dt: dt, hDec: hDec,
+            var x = e.x;
+            if (e.kind === "word" && l1Emb[e.idx]) {
+              x = e.x.slice();   // current embedding, not the stale snapshot
+              for (var d0 = 0; d0 < L1_EMB; d0++) x[L1_EMB_OFF + d0] = l1Emb[e.idx][d0];
+            }
+            cache.push({ e: e, x: x, dt: dt, hDec: hDec,
                          p: e.kind === "word" ? l1Distribution(hDec) : null,
-                         h: l1Integrate(e.x, hDec) });
+                         h: l1Integrate(x, hDec) });
             hh = cache[cache.length - 1].h; prev = e.at;
           });
-          var gWxh = zeros(L1_H, L1_IN), gWhh = zeros(L1_H, L1_H);
-          var gBh = new Array(L1_H).fill(0), gWout = zeros(l1Wout.length, L1_H);
+          if (!l1Grad || l1Grad.Wout.length !== l1Wout.length)
+            l1Grad = { Wxh: zeros(L1_H, L1_IN), Whh: zeros(L1_H, L1_H),
+                       Bh: new Array(L1_H), Wout: zeros(l1Wout.length, L1_H) };
+          var gWxh = l1Grad.Wxh, gWhh = l1Grad.Whh, gWout = l1Grad.Wout;
+          gWxh.forEach(function (r) { r.fill(0); });
+          gWhh.forEach(function (r) { r.fill(0); });
+          gWout.forEach(function (r) { r.fill(0); });
+          var gEmb = {};   // word idx -> embedding gradient
+          var gBh = l1Grad.Bh.fill(0);
           var dhFuture = new Array(L1_H).fill(0);
           for (var t = cache.length - 1; t >= 0; t--) {
             var c = cache[t], dhDec = new Array(L1_H).fill(0), i, j;
@@ -1485,8 +1545,17 @@
             for (i = 0; i < L1_H; i++) {
               dz[i] = dhFuture[i] * (1 - c.h[i] * c.h[i]);
               gBh[i] += dz[i];
-              for (j = 0; j < L1_IN; j++) if (c.e.x[j]) gWxh[i][j] += dz[i] * c.e.x[j];
-              for (j = 0; j < L1_H; j++) gWhh[i][j] += dz[i] * c.hDec[j];
+              var gx1 = gWxh[i], gh1 = gWhh[i], dzi1 = dz[i];
+              for (j = 0; j < L1_IN; j++) if (c.x[j]) gx1[j] += dzi1 * c.x[j];
+              for (j = 0; j < L1_H; j++) gh1[j] += dzi1 * c.hDec[j];
+            }
+            if (c.e.kind === "word" && l1Emb[c.e.idx]) {
+              var ge = gEmb[c.e.idx] || (gEmb[c.e.idx] = new Array(L1_EMB).fill(0));
+              for (var d1 = 0; d1 < L1_EMB; d1++) {
+                var acc = 0;
+                for (i = 0; i < L1_H; i++) acc += l1Wxh[i][L1_EMB_OFF + d1] * dz[i];
+                ge[d1] += acc;
+              }
             }
             for (i = 0; i < L1_H; i++) for (j = 0; j < L1_H; j++) dhDec[j] += l1Whh[i][j] * dz[i];
             dhFuture = dhDec.map(function (v, i2) { return v * Math.exp(-c.dt / L1_TAUS[i2]); });
@@ -1499,19 +1568,27 @@
           norm = Math.sqrt(norm);
           var clip = norm > 4 ? 4 / norm : 1;
           if (clip < 1) {
-            [gWxh, gWhh, gWout].forEach(function (m) { m.forEach(function (r) { for (var j2 = 0; j2 < r.length; j2++) r[j2] *= clip; }); });
             for (var i3 = 0; i3 < L1_H; i3++) gBh[i3] *= clip;
           }
           l1AdamT++;
           var b1 = 0.70, b2 = 0.985;
           var invB1 = 1 / (1 - Math.pow(b1, l1AdamT));
           var invB2 = 1 / (1 - Math.pow(b2, l1AdamT));
-          adamStepMat(l1Wxh, gWxh, l1Adam.Wxh, lr, b1, b2, invB1, invB2);
-          adamStepMat(l1Whh, gWhh, l1Adam.Whh, lr, b1, b2, invB1, invB2);
+          adamStepMat(l1Wxh, gWxh, l1Adam.Wxh, lr, b1, b2, invB1, invB2, clip);
+          adamStepMat(l1Whh, gWhh, l1Adam.Whh, lr, b1, b2, invB1, invB2, clip);
           adamStepVec(l1Bh, gBh, l1Adam.bh, lr, b1, b2, invB1, invB2);
           for (var r2 = 0; r2 < l1Wout.length; r2++) {
-            adamStepVec(l1Wout[r2], gWout[r2], l1Adam.Wout[r2], lr * 0.85, b1, b2, invB1, invB2);
+            adamStepVec(l1Wout[r2], gWout[r2], l1Adam.Wout[r2], lr * 0.85, b1, b2, invB1, invB2, clip);
           }
+          Object.keys(gEmb).forEach(function (k) {
+            var idx2 = +k, st2 = l1EmbAdam[idx2];
+            if (!st2 || !l1Emb[idx2]) return;
+            st2.t++;
+            var g2 = gEmb[k].map(function (v) { return v * clip; });
+            adamStepVec(l1Emb[idx2], g2, st2, lr * 0.7, b1, b2,
+              1 / (1 - Math.pow(b1, st2.t)), 1 / (1 - Math.pow(b2, st2.t)));
+          });
+          l1ContextCache = Object.create(null);   // embeddings moved
         }
         return lossN ? lossSum / lossN : null;
       }
@@ -1541,6 +1618,8 @@
           idx = l1Vocab.length;
           l1Vocab.push(word.text);
           l1VocabIndex[word.text] = idx;
+          l1Emb.push(l1NewEmbedding());
+          l1EmbAdam.push(l1NewEmbAdam());
           l1Wout.push(l1NewOutputRow());
           l1Adam.Wout.push(l1NewAdamRow());
           novel = true;
@@ -1748,11 +1827,11 @@
       }
 
       /* ============================================================
-         LAYER 2 — THE HOUR / EPISODE LAYER (48 LIQUID UNITS)
+         LAYER 2 — THE HOUR / EPISODE LAYER (128 LIQUID UNITS)
          Tracks psychological mode, tempo/flow, style posture, and
          multi-word thought-arc motifs across 10 min – 4 hr.
          ============================================================ */
-      var L2_H = 48, L2_IN = 24, L2_RETRAIN_MS = 10000;
+      var L2_H = 128, L2_IN = 24, L2_RETRAIN_MS = 10000;
       var L2_TAUS = [];
       for (var l2ti = 0; l2ti < L2_H; l2ti++) {
         L2_TAUS.push(600000 * Math.pow(14400000 / 600000, l2ti / (L2_H - 1)));
@@ -1772,9 +1851,9 @@
       function initL2Brain() {
         seed = 24681357;
         l2Wxh = mat(L2_H, L2_IN, 0.16);
-        l2Whh = mat(L2_H, L2_H, 0.08);
+        l2Whh = mat(L2_H, L2_H, 0.045);   // fan-in scaled for 128
         l2Bh = new Array(L2_H).fill(0);
-        l2Wstruct = mat(5, L2_H, 0.06);
+        l2Wstruct = mat(5, L2_H, 0.037);
         l2H = new Array(L2_H).fill(0); l2HAt = null;
         l2Episodes = 0; l2LastRetrainAt = null;
         l2RecentIntervals = []; l2WordLens = []; l2KeyLosses = [];
@@ -1821,10 +1900,11 @@
       }
       function l2EpisodeFeatures(l1SurpriseLoss) {
         var x = new Array(L2_IN).fill(0);
+        var pool = Math.max(1, Math.floor(L1_H / 8));
         for (var b = 0; b < 8; b++) {
           var s = 0;
-          for (var k = 0; k < 8; k++) s += l1H[b * 8 + k];
-          x[b] = s / 8;
+          for (var k = 0; k < pool; k++) s += l1H[b * pool + k] || 0;
+          x[b] = s / pool;
         }
         var st = l2SampleStats();
         var avgBurst = l1BurstLengths.length ? median(l1BurstLengths) : l1CurrentBurst;
@@ -2010,7 +2090,7 @@
           sessions: 1,
           lifeKeys: 0,
           lifeWords: 0,
-          selfVec: new Array(16).fill(0),
+          selfVec: new Array(64).fill(0),
           traits: {
             wpm: 55, steadiness: 0.70, pauseRatio: 1.3, shiftLead: 120,
             capRate: 0.14, punctRate: 0.12, corrRate: 0.06, machineTrust: 0.65,
@@ -2023,6 +2103,32 @@
           shiftLeads: []
         };
       }
+      var L3_DIM = 64;
+      var l3LoadedFromLocal = false;
+      function normalizeL3State() {
+        if (!l3State.traits) l3State.traits = defaultL3State().traits;
+        var sv = Array.isArray(l3State.selfVec) ? l3State.selfVec.slice(0, L3_DIM) : [];
+        while (sv.length < L3_DIM) sv.push(0);   // old 16-dim profiles pad, never wipe
+        l3State.selfVec = sv;
+        if (!l3State.wordUnigrams) l3State.wordUnigrams = {};
+        if (!l3State.wordBigrams) l3State.wordBigrams = {};
+        if (!l3State.wordTrigrams) l3State.wordTrigrams = {};
+        if (!l3State.digraphs) l3State.digraphs = {};
+        if (!Array.isArray(l3State.shiftLeads)) l3State.shiftLeads = [];
+        if (typeof l3State.traits.sentenceDoubleSpaces !== "number") l3State.traits.sentenceDoubleSpaces = 0;
+        if (typeof l3State.traits.sentenceSingleSpaces !== "number") l3State.traits.sentenceSingleSpaces = 0;
+      }
+      /* 64-dim episode vector: style scalars + pooled L2 + pooled L1. */
+      function l3EpisodeVector(feat) {
+        var v = new Array(L3_DIM).fill(0), i, k;
+        for (i = 0; i < 16; i++) v[i] = feat[8 + i] || 0;
+        var p2 = Math.max(1, Math.floor(L2_H / 16));
+        for (i = 0; i < 16; i++) { var s2 = 0; for (k = 0; k < p2; k++) s2 += l2H[i * p2 + k] || 0; v[16 + i] = s2 / p2; }
+        var p1 = Math.max(1, Math.floor(L1_H / 16));
+        for (i = 0; i < 16; i++) { var s1 = 0; for (k = 0; k < p1; k++) s1 += l1H[i * p1 + k] || 0; v[32 + i] = s1 / p1; }
+        for (i = 0; i < 16; i++) v[48 + i] = v[i] * v[16 + i];
+        return v;
+      }
       function loadL3Brain() {
         var loaded = null;
         try {
@@ -2031,6 +2137,7 @@
         } catch (err) { loaded = null; }
         if (loaded && loaded.version === 1 && Array.isArray(loaded.selfVec)) {
           l3State = loaded;
+          l3LoadedFromLocal = true;
           l3State.sessions = (l3State.sessions || 0) + 1;
           /* Seed live motor memory from persistent Self */
           if (l3State.digraphs) {
@@ -2047,8 +2154,7 @@
         } else {
           l3State = defaultL3State();
         }
-        if (typeof l3State.traits.sentenceDoubleSpaces !== "number") l3State.traits.sentenceDoubleSpaces = 0;
-        if (typeof l3State.traits.sentenceSingleSpaces !== "number") l3State.traits.sentenceSingleSpaces = 0;
+        normalizeL3State();
         l3Dirty = true;
       }
       function pruneMap(map, maxKeys) {
@@ -2079,6 +2185,130 @@
         } catch (err) {
           if ($("l3SaveStatus")) $("l3SaveStatus").textContent = "local save unavailable";
         }
+        scheduleMindSave();
+      }
+
+      /* ---------- IndexedDB: the big state lives here ----------
+         Weights + embeddings outgrow localStorage's ~5 MB cap, so the
+         full mind snapshot goes to IndexedDB; the L3 profile is also
+         mirrored to localStorage (migration + fallback). Existing
+         localStorage profiles load first and are never wiped by this. */
+      var IDB_NAME = "sequence-neuron", IDB_STORE = "mind", IDB_KEY = "snapshot-v2";
+      var idbSaveTimer = null, idbLastSaveAt = 0, idbAvailable = null;
+      function idbOpen() {
+        return new Promise(function (resolve, reject) {
+          if (!window.indexedDB) { reject(new Error("no indexedDB")); return; }
+          var req = window.indexedDB.open(IDB_NAME, 1);
+          req.onupgradeneeded = function () {
+            if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
+          };
+          req.onsuccess = function () { resolve(req.result); };
+          req.onerror = function () { reject(req.error); };
+        });
+      }
+      function idbTx(mode, fn) {
+        return idbOpen().then(function (db) {
+          return new Promise(function (resolve, reject) {
+            var tx = db.transaction(IDB_STORE, mode);
+            var req = fn(tx.objectStore(IDB_STORE));
+            tx.oncomplete = function () { db.close(); resolve(req && req.result); };
+            tx.onerror = function () { db.close(); reject(tx.error); };
+          });
+        });
+      }
+      function matOk(m, r, c) {
+        return Array.isArray(m) && m.length === r &&
+          m.every(function (row) { return Array.isArray(row) && row.length === c; });
+      }
+      function vecOk(v, n) { return Array.isArray(v) && v.length === n; }
+      function mindSnapshot() {
+        var motifs = {};
+        Object.keys(l2Motifs).slice(0, 800).forEach(function (k) { motifs[k] = l2Motifs[k]; });
+        return {
+          version: 2, savedAt: Date.now(),
+          sizes: { H: H, L1_H: L1_H, L2_H: L2_H, L1_IN: L1_IN, L1_EMB: L1_EMB },
+          l3: l3State,
+          l0: { Wxh: Wxh, Whh: Whh, Why: Why, bh: bh, by: by,
+                Wshift: Wshift, bShift: bShift, timingW: timingW, timingB: timingB },
+          l1: { Wxh: l1Wxh, Whh: l1Whh, Bh: l1Bh, Wout: l1Wout,
+                vocab: l1Vocab, emb: l1Emb, wordsTotal: l1WordsTotal },
+          l2: { Wxh: l2Wxh, Whh: l2Whh, Bh: l2Bh, Wstruct: l2Wstruct, motifs: motifs }
+        };
+      }
+      function restoreMindSnapshot(snap) {
+        if (!snap || snap.version !== 2 || !snap.sizes) return false;
+        if (snap.sizes.H !== H || snap.sizes.L1_H !== L1_H || snap.sizes.L2_H !== L2_H ||
+            snap.sizes.L1_IN !== L1_IN) return false;
+        var ok = matOk(snap.l0.Wxh, H, I) && matOk(snap.l0.Whh, H, H) &&
+          matOk(snap.l0.Why, VB, H) && vecOk(snap.l0.bh, H) &&
+          matOk(snap.l1.Wxh, L1_H, L1_IN) && matOk(snap.l1.Whh, L1_H, L1_H) &&
+          Array.isArray(snap.l1.vocab) && Array.isArray(snap.l1.emb) &&
+          snap.l1.vocab.length === snap.l1.emb.length &&
+          matOk(snap.l2.Wxh, L2_H, L2_IN) && matOk(snap.l2.Whh, L2_H, L2_H);
+        if (!ok) return false;
+        Wxh = snap.l0.Wxh; Whh = snap.l0.Whh; Why = snap.l0.Why;
+        bh = snap.l0.bh; by = snap.l0.by; Wshift = snap.l0.Wshift;
+        bShift = snap.l0.bShift; timingW = snap.l0.timingW; timingB = snap.l0.timingB;
+        l1Wxh = snap.l1.Wxh; l1Whh = snap.l1.Whh; l1Bh = snap.l1.Bh;
+        l1Wout = snap.l1.Wout; l1Vocab = snap.l1.vocab; l1Emb = snap.l1.emb;
+        l1VocabIndex = Object.create(null);
+        l1Vocab.forEach(function (w, i) { l1VocabIndex[w] = i; });
+        l1EmbAdam = l1Vocab.map(function () { return l1NewEmbAdam(); });
+        l1WordsTotal = snap.l1.wordsTotal || 0;
+        l1Adam = { Wxh: makeAdamMat(L1_H, L1_IN), Whh: makeAdamMat(L1_H, L1_H),
+                   bh: makeAdamVec(L1_H),
+                   Wout: l1Wout.map(function () { return l1NewAdamRow(); }) };
+        l1ContextCache = Object.create(null); l1LiveCacheKey = "";
+        l2Wxh = snap.l2.Wxh; l2Whh = snap.l2.Whh; l2Bh = snap.l2.Bh;
+        l2Wstruct = snap.l2.Wstruct;
+        if (snap.l2.motifs) l2Motifs = snap.l2.motifs;
+        /* L3: localStorage profile wins if it existed (migration);
+           otherwise adopt the IndexedDB copy. */
+        if (!l3LoadedFromLocal && snap.l3 && Array.isArray(snap.l3.selfVec)) {
+          l3State = snap.l3;
+          normalizeL3State();
+          if (l3State.digraphs) Object.keys(l3State.digraphs).forEach(function (k) {
+            var d = l3State.digraphs[k];
+            if (d && Array.isArray(d.samples) && d.samples.length)
+              digraphTimes[k] = { samples: d.samples.slice(-24), n: d.n || d.samples.length };
+          });
+          if (Array.isArray(l3State.shiftLeads)) shiftLeads = l3State.shiftLeads.slice(-100);
+        }
+        return true;
+      }
+      function saveMindToIDB() {
+        idbLastSaveAt = Date.now();
+        idbTx("readwrite", function (store) { return store.put(mindSnapshot(), IDB_KEY); })
+          .then(function () {
+            idbAvailable = true;
+            if ($("l3SaveStatus")) $("l3SaveStatus").textContent =
+              "saved locally · IndexedDB · " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+          })
+          .catch(function () { idbAvailable = false; /* localStorage mirror remains */ });
+      }
+      function scheduleMindSave() {
+        if (idbSaveTimer) return;
+        var wait = Math.max(0, 5000 - (Date.now() - idbLastSaveAt));
+        idbSaveTimer = setTimeout(function () { idbSaveTimer = null; saveMindToIDB(); }, wait);
+      }
+      function loadMindFromIDB() {
+        idbTx("readonly", function (store) { return store.get(IDB_KEY); })
+          .then(function (snap) {
+            idbAvailable = true;
+            if (snap && keysSeen === 0 && restoreMindSnapshot(snap)) {
+              renderL1Model(performance.now());
+              renderL2Model(performance.now());
+              renderL3Model();
+              lastUpperEvalAt = 0; renderPreds();
+            } else if (!snap) {
+              scheduleMindSave();   // first run at this size: seed IndexedDB
+            }
+          })
+          .catch(function () { idbAvailable = false; });
+      }
+      function wipeMindIDB() {
+        if (idbSaveTimer) { clearTimeout(idbSaveTimer); idbSaveTimer = null; }
+        idbTx("readwrite", function (store) { return store.delete(IDB_KEY); }).catch(function () {});
       }
       function l3ObserveKey(k, at) {
         l3State.lifeKeys++;
@@ -2125,10 +2355,10 @@
         l3Dirty = true;
       }
       function l3UpdateFromEpisode(feat, at) {
-        /* feat[8..23] is the 16-dim live psychological/style vector */
         var alpha = l3State.lifeWords < 25 ? 0.18 : 0.05;
-        for (var i = 0; i < 16; i++) {
-          l3State.selfVec[i] = l3State.selfVec[i] * (1 - alpha) + feat[8 + i] * alpha;
+        var ev = l3EpisodeVector(feat);
+        for (var i = 0; i < L3_DIM; i++) {
+          l3State.selfVec[i] = l3State.selfVec[i] * (1 - alpha) + ev[i] * alpha;
         }
         var st = l2SampleStats();
         var tr = l3State.traits;
@@ -2152,7 +2382,7 @@
         var partialLower = partial.toLowerCase();
         var prev = t.done.length ? t.done[t.done.length - 1].text : null;
         var prev2 = t.done.length > 1 ? t.done[t.done.length - 2].text : null;
-        var feat = l2EpisodeFeatures(1.5).slice(8, 24);
+        var feat = l3EpisodeVector(l2EpisodeFeatures(1.5));
         var alignRaw = l3State.lifeWords > 2 ? Math.max(0, l2Cosine(feat, l3State.selfVec)) : 0;
         var maturity = l3State.lifeKeys / (l3State.lifeKeys + 35);
         var alignment = maturity * (0.25 + 0.75 * alignRaw);
@@ -2309,7 +2539,7 @@
         l2HiddenCells.push(l2cell);
       }
       var l3HiddenCells = [];
-      for (var l3c = 0; l3c < 16; l3c++) {
+      for (var l3c = 0; l3c < 64; l3c++) {
         var l3cell = document.createElement("i");
         l3cell.title = "identity dim " + l3c;
         $("l3Hidden").appendChild(l3cell);
@@ -2324,6 +2554,10 @@
           " · weights <b>" + l1WeightCount().toLocaleString() + "</b>" +
           " · online updates <b>" + l1OnlineUpdates.toLocaleString() + "</b>" +
           (l1LastTrainLoss === null ? "" : " · word loss <b>" + l1LastTrainLoss.toFixed(2) + "</b>");
+        if ($("capacityReadout")) $("capacityReadout").innerHTML =
+          "capacity <b>L0 " + H + " · L1 " + L1_H + "+" + L1_EMB + "d emb · L2 " + L2_H +
+          " · L3 " + L3_DIM + "d</b> · total weights <b>" + totalWeightCount().toLocaleString() +
+          "</b> · words learned <b>" + ((l3State && l3State.lifeWords) || 0).toLocaleString() + "</b>";
         $("l1SurpriseCount").innerHTML = l1KeysObserved
           ? "surprise passed up <b>" + l1SurpriseTotal + " of " + l1KeysObserved + " keys</b> (" +
             Math.round(l1SurpriseTotal / l1KeysObserved * 100) + "%) — the rest never left L0"
@@ -2496,9 +2730,9 @@
         $("l3PriorBar").style.width = (e.gate * 100).toFixed(0) + "%";
         $("l3Detail").textContent = e.word
           ? "long-term attractor “" + e.word + "” (" + Math.round(e.confidence * 100) + "%) · maturity " + Math.round(e.maturity * 100) + "%"
-          : "maturity " + Math.round(e.maturity * 100) + "% · persists across reloads in localStorage.";
+          : "maturity " + Math.round(e.maturity * 100) + "% · persists across reloads in IndexedDB.";
 
-        for (var u = 0; u < 16; u++) {
+        for (var u = 0; u < 64; u++) {
           var v = l3State.selfVec[u] || 0, a = Math.min(1, Math.abs(v));
           l3HiddenCells[u].style.background = "rgba(230,138,184," + (0.08 + a * 0.92).toFixed(2) + ")";
         }
@@ -2539,7 +2773,7 @@
          real pause, re-read both heads off the decayed state. Called
          every cycle, keys or no keys — this is what makes confidence
          move during silence. */
-      var lastUpperEvalAt = 0, lastPivotTickAt = null;
+      var lastUpperEvalAt = 0, lastPivotTickAt = null, lastPanelRenderAt = 0;
       function refreshLive(now) {
         livePause = (stream.length && lastKeyAt !== null) ? Math.max(0, now - lastKeyAt) : 0;
         liveSinceUser = (stream.length && lastUserAt !== null) ? Math.max(0, now - lastUserAt) : 0;
@@ -2692,9 +2926,12 @@
             : " · no shift gesture measured yet");
         updatePace();
         updateCounts();
-        updateL1Live();
-        renderL2Model(now);
-        renderL3Model();
+        if (now - lastPanelRenderAt >= 120) {
+          lastPanelRenderAt = now;
+          updateL1Live();
+          renderL2Model(now);
+          renderL3Model();
+        }
         /* Update 4-layer consensus pills */
         var rawTop = 0;
         if (currentRawPred) for (var rti = 1; rti < V; rti++) if (currentRawPred[rti] > currentRawPred[rawTop]) rawTop = rti;
@@ -3458,7 +3695,7 @@
           moved += item.type === "backspace" ? processBackspace(item, lr) : processKey(item, lr);
           hadAction = true;
         }
-        if (!hadAction && !frozen) moved += decayWeights(lr);
+        if (!hadAction && !frozen && cycles % 8 === 0) moved += decayWeights(lr * 8);
 
         if (!frozen && (l1LastRetrainAt === null || now - l1LastRetrainAt >= L1_RETRAIN_MS)) l1Retrain(now);
         if (!frozen && (l2LastRetrainAt === null || now - l2LastRetrainAt >= L2_RETRAIN_MS)) l2Consolidate(now);
@@ -3562,6 +3799,7 @@
             var parsed = JSON.parse(String(reader.result || ""));
             if (parsed && parsed.version === 1 && Array.isArray(parsed.selfVec)) {
               l3State = parsed;
+              normalizeL3State();
               if (l3State.digraphs) {
                 Object.keys(l3State.digraphs).forEach(function (k) {
                   var d = l3State.digraphs[k];
@@ -3598,7 +3836,9 @@
         initL2Brain(); l2MotifSig = "";
         if (!keepSelf) {
           l3State = defaultL3State(); l3AttrSig = "";
+          l3LoadedFromLocal = false;
           try { if (window.localStorage) window.localStorage.removeItem(L3_STORAGE_KEY); } catch (err) {}
+          wipeMindIDB();
           saveL3Brain(true);
         } else if (l3State && l3State.digraphs) {
           Object.keys(l3State.digraphs).forEach(function (k) {
@@ -3632,6 +3872,7 @@
       initL1Brain();
       initL2Brain();
       loadL3Brain();
+      loadMindFromIDB();
       renderL1Model(performance.now());
       renderL2Model(performance.now());
       renderL3Model();

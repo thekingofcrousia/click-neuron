@@ -338,15 +338,6 @@
 
       /* ---- layer 3: the self / identity layer ---- */
       .layer3 { margin-top: 14px; border-color: var(--rose-dim); }
-      .teacher { margin-top: 14px; border-color: #5a4d26; }
-      .teacher-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
-      .teacher-head h2 { margin: 0; flex: 1 1 auto; color: var(--gold); }
-      .teacher-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 12px; align-items: start; }
-      @media (max-width: 760px) { .teacher-grid { grid-template-columns: 1fr; } }
-      .teacher-grid h3 { margin: 0 0 8px; font-size: 11px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--faint); }
-      .teacher-bar i { background: var(--gold); }
-      #teacherExpected { font-size: 20px; color: var(--gold); }
-      #type .sym.machine.teacher { color: var(--gold); background: rgba(232,196,104,0.16); border-bottom-color: var(--gold); }
       .l3-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
       .l3-head h2 { margin: 0; flex: 1 1 auto; color: var(--rose); }
       #l3Toggle[aria-pressed="true"] { border-color: var(--rose-dim); color: var(--rose); }
@@ -661,36 +652,6 @@
         </div>
       </section>
 
-      <section class="card teacher" aria-label="Teacher layer, patient good-writing prior">
-        <div class="teacher-head">
-          <h2>Teacher — patient good-writing prior · baked-in statistics, not a live LLM</h2>
-          <button class="btn" id="teacherToggle" aria-pressed="true">Teacher prior on</button>
-        </div>
-        <div class="teacher-grid">
-          <div>
-            <h3>Teacher suggests</h3>
-            <div id="teacherExpected">—</div>
-            <div class="l1-prior-row"><span>teacher confidence</span><b id="teacherConf">0%</b></div>
-            <div class="l1-prior-row"><span>prior weight into fusion</span><b id="teacherWeight">0%</b></div>
-            <div class="bar teacher-bar"><i id="teacherBar" style="width:0%"></i></div>
-            <p id="teacherDetail" style="font-size:11.5px;color:var(--faint);margin:8px 0 0;">quiet — type, and it will nudge toward standard spelling and common phrasing, in your pauses only.</p>
-          </div>
-          <div>
-            <h3>Patience</h3>
-            <label class="threshold-control">teacher strength
-              <input type="range" id="teacherPatience" min="0" max="100" step="1" value="30" />
-              <output id="teacherPatienceOut">30%</output>
-            </label>
-            <p class="legend">Low by design: your layers vote for you, the teacher votes for conventional writing, and your voice wins ties. Raise it only if you want a firmer editor.</p>
-          </div>
-          <div>
-            <h3>Teachable moments</h3>
-            <div class="rhythm-rows" id="teacherStats"></div>
-            <p class="legend">When the teacher disagrees with your own layers, that gap is shown here in gold. Accept it and it reinforces slightly; override it and the teacher backs off on that pattern. Gold symbols in the text were inserted mainly on the teacher's say-so.</p>
-          </div>
-        </div>
-      </section>
-
       <div class="lower">
         <section class="card">
           <h2>Hidden layer — 128 units of memory (Layer 0)</h2>
@@ -729,7 +690,6 @@
         </div>
         <p><b>Layers of awareness, grounded in the present moment.</b> Layer 0 lives in the 16&nbsp;ms refresh with 128 liquid units (τ 0.1–6&nbsp;s), hierarchical base+shift heads, a 258-input click-timing neuron, Adam adaptive updates, and an episodic replay buffer so teaching a new phrase does not erase the previous one. Above it, Layer 1 (64 units, τ 10&nbsp;s–10&nbsp;min) receives only completed words, burst/rest cadence, corrections, and L0 surprise — never predictable keystrokes — and learns next-word expectations with stem-sharing spelling features.</p>
         <p><b>Psychological mimicry across hours and sessions (Layers 2 &amp; 3).</b> Layer 2 (48 units, τ 10&nbsp;min–4&nbsp;hr) integrates clause/sentence boundaries, flow vs. hesitation telemetry, rhythm steadiness, correction clustering, capitalization/punctuation habits, and L1 surprise to infer your active cognitive mode and recurring phrase arcs. Layer 3 persists your baseline psychological profile, long-term word/phrase attractors, shift-lead habits, and per-digraph motor intervals across sessions in <code>localStorage</code> (and can be exported/imported as JSON).</p>
-        <p><b>The teacher layer.</b> Baked-in good-writing statistics — common-word frequencies, frequent word transitions, standard spellings, capitalization conventions — mixed into the fusion at low, patience-scaled weight. It is not a live LLM and knows conventions, not truth: names, dialect, and deliberate style are yours to keep, and overriding it teaches it to back off. Its job is apprenticeship, not autocomplete.</p>
         <p><b>Confidence fusion &amp; present-moment grounding.</b> Instead of washing out agreement with a flat average, active layers combine via novelty-safe, confidence-gated log-linear consensus: when Layer 0, 1, 2, and 3 agree, confidence locks in sharply and drives auto-insertion at your exact learned digraph rhythm. When Layer 0 encounters an unexpected keystroke, a <em>present-moment pivot</em> signal immediately damps stale upper-layer priors so the machine turns with your attention instead of fighting you.</p>
       </section>
     </main>
@@ -2060,8 +2020,7 @@
           wordBigrams: {},
           wordTrigrams: {},
           digraphs: {},
-          shiftLeads: [],
-          teacher: { trust: {}, accepted: 0, overridden: 0, moments: 0 }
+          shiftLeads: []
         };
       }
       function loadL3Brain() {
@@ -2090,8 +2049,6 @@
         }
         if (typeof l3State.traits.sentenceDoubleSpaces !== "number") l3State.traits.sentenceDoubleSpaces = 0;
         if (typeof l3State.traits.sentenceSingleSpaces !== "number") l3State.traits.sentenceSingleSpaces = 0;
-        if (!l3State.teacher || typeof l3State.teacher !== "object") l3State.teacher = { trust: {}, accepted: 0, overridden: 0, moments: 0 };
-        if (!l3State.teacher.trust) l3State.teacher.trust = {};
         l3Dirty = true;
       }
       function pruneMap(map, maxKeys) {
@@ -2253,1119 +2210,18 @@
         };
       }
 
-
-      /* ============================================================
-         TEACHER LAYER — patient good-writing prior (baked-in data)
-         Common-word frequencies, frequent transitions, standard
-         spellings, capitalization conventions. Not a live LLM:
-         conventions, not truth. Low weight by design — your layers
-         vote for you, the teacher votes for conventional writing,
-         your voice wins ties, and overriding it teaches it to
-         back off on that pattern.
-         ============================================================ */
-      var teacherEnabled = true, teacherLive = null;
-      var teacherLastMomentKey = "", teacherLastJudgedKey = "";
-      var TEACHER_WORDS = ("the of and a to in is you that it he was for on are as with his they i at be this have from or one had by word but not what all were we when your can said there use an each which she do how their if will up other about out many then them these so some her would make like him into time has look two more write go see number no way could people my than first water been call who oil its now find long down day did get come made may part over new sound take only little work know place year live me back give most very after thing our just name good sentence man think say great where help through much before line right too mean old any same tell boy follow came want show also around form three small set put end does another large must big even such because turn here why ask went men read need land different home us move try kind hand picture again change off play spell air away animal house point page letter mother answer found study still learn should world high every near add food between own below country plant last school father keep tree never start city earth eye light thought head under story saw left few while along might close something seem next hard open example begin life always those both paper together got group often run important children side feet car mile night walk white sea began grow took river four carry state once book hear stop without second later miss idea enough eat face watch far indian really almost let above girl sometimes mountain cut young talk soon list song being leave family it's body music color stand sun questions fish area mark dog horse birds problem complete room knew since ever piece told usually didn't friends easy heard order red door sure become top ship across today during short better best however low hours black products happened whole measure remember early waves reached listen wind rock space covered fast several hold himself toward five step morning passed vowel true hundred against pattern numeral table north slowly money map busy pulled draw voice seen cold cried plan notice south sing war ground fall king town unit figure certain field travel wood fire upon done english road half ten fly gave box finally wait correct oh quickly person became produce fact street inch multiply nothing course stay wheel full force blue object decide surface deep moon island foot system test record boat common gold possible plane stead dry wonder laugh thousand ago ran check game shape yes hot brought heat snow tire bring distant fill east paint language among grand ball yet wave drop heart present heavy dance engine position arm wide sail material size vary settle speak weight general ice matter circle pair include divide syllable felt perhaps pick sudden count square reason length represent art subject region energy hunt probable bed brother egg ride cell believe fraction forest sit race window store summer train sleep prove lone leg exercise wall catch mount wish sky board joy winter sat written wild instrument kept glass grass cow job edge sign visit past soft fun bright gas weather month million bear finish happy hope flower clothe strange gone jump baby eight village meet root buy raise solve metal whether push seven paragraph third shall held hair describe cook floor either result burn hill safe cat century consider type law bit coast copy phrase silent tall sand soil roll temperature finger industry value fight lie beat excite natural view sense ear else quite broke case middle kill son lake moment scale loud spring observe child straight consonant nation dictionary milk speed method organ pay age section dress cloud surprise quiet stone tiny climb cool design poor lot experiment bottom key iron single stick flat twenty skin smile crease hole trade melody trip office receive row mouth exact symbol die least trouble shout except wrote seed tone join suggest clean break lady yard rise bad blow blood touch grew cent mix team wire cost lost brown wear garden equal sent choose fell fit flow fair bank collect save control decimal gentleman captain guess necessary sharp wing create neighbor wash bat rather crowd corn compare poem string bell depend meat rub tube famous dollar stream fear sight thin triangle planet hurry chief colony clock mine tie enter major fresh search send yellow gun allow print dead spot desert suit current lift rose continue block chart hat sell success company subtract event particular deal swim term opposite wife shoe shoulder spread arrange camp invent cotton born determine quart nine truck noise level chance gather shop stretch throw shine property column molecule select wrong gray repeat require broad prepare salt nose plural anger claim continent oxygen sugar death pretty skill women season solution magnet silver thank branch match suffix especially fig afraid huge sister steel discuss forward similar guide experience score apple bought led pitch coat mass card band rope slip win dream evening condition feed tool total basic smell valley nor double seat arrive master track parent shore division sheet substance favor connect post spend chord fat glad original share station dad bread charge proper bar offer segment slave duck instant market degree populate chick dear enemy reply drink occur support speech nature range steam motion path liquid log meant quotient teeth shell neck don't can't won't isn't aren't wasn't weren't haven't hasn't hadn't doesn't couldn't shouldn't wouldn't i'm you're he's she's we're they're i've we've they've i'll you'll he'll she'll we'll they'll i'd you'd he'd she'd we'd they'd that's what's there's here's let's alone already although anyone anything asked behind build cannot care class clear contain cover cry dark develop drive feel final free friend front government green happen history hour human indeed indicate individual interest itself lead less love machine main minute note party pass period plain please power product pull question reach ready real recent rest rich ring rule science self separate serve simple six slow soldier special star strong student supply teach thick though thus until usual various verb warm week welcome well west wet whose yourself act action activity actually afternoon agree ahead alike alive aloud amount ancient angle angry announce apart apply approach argue arrow article artist asleep atom attack attention attract audience author autumn available average avoid awake bag balance bare base basket bath battle bay beach beautiful behavior belong belt bend beside beyond bicycle bill bird blade blame blank boil bold bone boot border borrow bounce brave breath breathe brick bridge brush bubble bucket bullet bunch burst bury bus bush business butter button cabin cage cake calm canal candle cap capital careful cash cast cattle cause cave ceiling center chain chair chalk character cheap cheese chemical chest chicken cloth club coach comfort compete compound corner crack creep crop cross curve custom danger deer desk difficult dig direct dirt discover doctor dozen drift dull dust ease effect electric element elephant empty enjoy entire equate expect explain factory false farm feather feature fence fierce fine firm fix flag float fog forget freeze frequent frog frost fruit gentle glide govern hall harbor harm height hello hit holy horn hospital hurt imagine increase insect kick kiss knee knife knock late lay leaf leather lesson limb lion locate lonely mammal marry member mention mind modern neither nice noon noun obtain ocean operate orange park pig plastic plate popular port pose pound pour practice press process protect quick rabbit radio rail rain roof round sale shadow slope soap sort spoke steep stem stood tail tear title tongue trick weak whisper woman zero zone").split(" ");
-      var TEACHER_FREQ = {};
-      TEACHER_WORDS.forEach(function (w, i) { if (!(w in TEACHER_FREQ)) TEACHER_FREQ[w] = 1 / Math.pow(i + 12, 0.72); });
-      var TEACHER_BIGRAMS = {
-        "the":"same:6 first:5 other:5 most:5 world:4 way:4 day:4 man:4 end:4 fact:4",
-        "of":"the:9 a:4 his:3 her:3 their:3 this:3 it:3 course:2",
-        "to":"the:7 be:6 a:4 do:4 make:3 get:3 go:3 see:3 know:3 take:2",
-        "a":"lot:5 few:5 little:5 good:4 new:4 long:3 great:3 small:3",
-        "in":"the:9 a:4 order:3 fact:3 this:3 my:3 his:3",
-        "is":"a:6 the:5 not:5 very:3 more:3 what:2",
-        "it":"is:8 was:6 would:3 could:3 has:3",
-        "i":"am:6 was:6 have:6 think:5 know:5 would:4 can:4 will:4",
-        "you":"are:6 can:6 know:5 have:5 will:4 would:4",
-        "that":"is:6 was:5 the:4 it:3 would:2",
-        "was":"a:5 the:4 not:4 very:3 in:3",
-        "for":"the:6 a:5 example:4 me:3 you:3",
-        "on":"the:8 a:4 my:3 his:3",
-        "are":"you:5 not:4 the:4 very:3",
-        "with":"the:6 a:5 his:3 her:3 you:3",
-        "as":"well:6 a:5 the:4 much:3 soon:3",
-        "his":"own:4 wife:3 mother:3 father:3 hand:3",
-        "they":"are:6 were:5 have:5 would:3",
-        "at":"the:7 least:4 home:4 first:3 all:3",
-        "be":"a:5 able:5 the:4 very:3 careful:2",
-        "this":"is:7 was:4 time:3 morning:2",
-        "have":"been:6 a:5 to:5 the:3 not:3",
-        "from":"the:6 a:4 my:3 his:3",
-        "or":"not:4 the:3 a:3 so:2",
-        "one":"of:7 day:4 more:4 time:3",
-        "had":"been:5 a:4 to:4 the:3",
-        "by":"the:6 a:3 far:2",
-        "but":"the:4 it:4 i:3 not:3",
-        "not":"only:5 be:5 have:4 the:3 know:2",
-        "what":"is:6 do:4 a:4 happened:3",
-        "all":"the:7 of:5 right:4 over:3",
-        "were":"not:4 the:3 in:3 very:2",
-        "we":"are:6 have:5 can:5 will:4",
-        "when":"the:5 i:4 you:4 it:3 he:3",
-        "your":"own:4 mother:3 father:3 hand:3",
-        "can":"be:6 you:4 i:4 see:3",
-        "said":"the:5 he:4 she:4 that:3",
-        "there":"is:7 are:6 was:5 were:4",
-        "use":"the:4 a:3 of:2",
-        "an":"example:3 hour:2 important:2",
-        "each":"other:6 of:4 day:2",
-        "which":"is:5 was:3 one:2",
-        "she":"was:6 had:5 said:4 would:3",
-        "do":"you:6 not:6 it:4",
-        "how":"many:5 much:5 do:4 are:3",
-        "their":"own:5 mother:3 children:3",
-        "if":"you:6 the:4 i:4 it:3",
-        "will":"be:7 have:4 not:3",
-        "up":"to:5 and:4 in:3",
-        "other":"than:4 people:3 words:3",
-        "about":"the:5 it:5 a:3",
-        "out":"of:7 there:3",
-        "many":"people:4 years:3 times:3",
-        "then":"the:4 he:4 she:3 i:3",
-        "them":"to:4 all:3",
-        "these":"are:4 days:3",
-        "so":"much:5 many:4 far:3 that:3",
-        "some":"of:6 people:3 time:3",
-        "her":"mother:4 own:3 husband:3",
-        "would":"be:6 have:5 like:4 not:3",
-        "make":"sure:4 a:4 it:3 the:3",
-        "like":"a:5 the:4 this:3",
-        "him":"to:4 and:2",
-        "into":"the:7 a:3",
-        "time":"to:5 for:4 is:3",
-        "has":"been:6 a:4 to:3",
-        "look":"at:6 like:4 for:3",
-        "two":"years:4 days:3 of:3",
-        "more":"than:7 of:3 important:2",
-        "go":"to:7 back:4 on:3 home:3",
-        "see":"you:4 the:4 what:3",
-        "no":"one:5 longer:3 matter:2",
-        "way":"to:5 of:3",
-        "could":"be:6 have:5 not:4",
-        "people":"who:4 are:3",
-        "my":"mother:4 father:4 own:4 wife:3",
-        "than":"the:4 a:3 that:3",
-        "first":"time:5 of:4 day:3",
-        "been":"a:4 the:4 in:3",
-        "call":"me:3 the:3",
-        "who":"is:4 was:3 are:3",
-        "its":"own:4",
-        "now":"i:3 the:3 that:3",
-        "find":"out:5 a:3 the:3",
-        "long":"time:5 ago:3 way:3",
-        "down":"the:5 to:4",
-        "day":"i:3 the:3",
-        "did":"not:6 you:4 he:3",
-        "get":"a:4 the:4 to:4 out:3",
-        "come":"back:4 to:4 home:3",
-        "made":"a:4 the:4 of:3",
-        "may":"be:5 have:3",
-        "part":"of:6",
-        "over":"the:5 there:3 time:3",
-        "new":"york:3 year:3",
-        "take":"a:5 the:4 care:3",
-        "only":"a:4 one:4 the:3",
-        "little":"bit:4 more:3",
-        "work":"on:3 with:3",
-        "know":"what:5 how:4 that:4",
-        "place":"to:3",
-        "year":"old:3",
-        "live":"in:4",
-        "me":"know:4 a:3",
-        "back":"to:6 home:3",
-        "give":"me:4 a:3",
-        "most":"of:5 people:3 important:3",
-        "very":"much:5 good:4 well:3",
-        "after":"the:5 a:4 all:3",
-        "thing":"is:4 to:3",
-        "our":"own:4 children:2",
-        "just":"a:4 like:3",
-        "name":"is:4",
-        "good":"morning:4 luck:3 night:3",
-        "think":"about:4 i:3",
-        "say":"that:3",
-        "great":"deal:3",
-        "where":"are:4 is:4 you:3",
-        "help":"me:4 you:3",
-        "through":"the:5",
-        "much":"more:4 of:3",
-        "before":"the:4 i:3",
-        "right":"now:5 away:3",
-        "too":"much:5 many:4",
-        "mean":"that:3",
-        "old":"man:3",
-        "any":"more:4 other:3",
-        "same":"time:5 way:4 thing:3",
-        "tell":"me:4 you:3",
-        "follow":"the:3",
-        "came":"back:4 to:4",
-        "want":"to:7",
-        "show":"me:3",
-        "also":"a:3",
-        "around":"the:4",
-        "form":"of:3",
-        "three":"years:3 days:3",
-        "small":"town:2",
-        "set":"up:3",
-        "end":"of:6 up:3",
-        "does":"not:5 it:3",
-        "another":"one:4 day:3",
-        "large":"number:2",
-        "must":"be:5 have:3",
-        "big":"deal:3",
-        "even":"if:4 though:4 more:3",
-        "such":"a:4 as:4",
-        "because":"of:5 i:4 the:3 it:3",
-        "turn":"out:3",
-        "here":"is:4 are:3",
-        "why":"not:4 do:3",
-        "ask":"for:3",
-        "went":"to:5 back:3",
-        "men":"and:3",
-        "read":"the:3",
-        "need":"to:6 a:3",
-        "different":"from:3",
-        "home":"and:2",
-        "us":"to:3",
-        "move":"on:3",
-        "try":"to:6",
-        "kind":"of:6",
-        "hand":"in:3",
-        "again":"and:3",
-        "change":"the:3",
-        "off":"the:3",
-        "play":"a:2",
-        "air":"force:2",
-        "away":"from:4",
-        "house":"and:2",
-        "point":"of:3",
-        "letter":"to:2",
-        "mother":"and:3",
-        "answer":"is:3",
-        "found":"out:3",
-        "still":"a:2",
-        "learn":"to:4",
-        "should":"be:5 have:4 not:3",
-        "world":"is:3",
-        "high":"school:4",
-        "every":"day:4 time:3",
-        "near":"the:3",
-        "add":"up:2",
-        "food":"and:2",
-        "between":"the:4",
-        "own":"life:2",
-        "country":"is:2",
-        "last":"night:4 year:3 time:3",
-        "school":"of:2",
-        "keep":"going:2",
-        "never":"mind:3",
-        "start":"to:3",
-        "city":"of:3",
-        "earth":"is:2",
-        "light":"of:2",
-        "thought":"about:3",
-        "head":"of:3",
-        "under":"the:5",
-        "story":"of:3",
-        "left":"the:3",
-        "few":"years:4 days:3 minutes:3",
-        "while":"the:3",
-        "along":"with:4",
-        "might":"be:5 have:3",
-        "close":"to:4",
-        "something":"like:4",
-        "seem":"to:4",
-        "next":"day:4 time:3",
-        "hard":"to:4",
-        "open":"the:3",
-        "example":"of:3",
-        "begin":"to:4",
-        "life":"is:3",
-        "always":"be:2",
-        "those":"who:3",
-        "both":"of:3",
-        "paper":"and:2",
-        "together":"with:3",
-        "got":"a:3 to:3",
-        "group":"of:4",
-        "often":"the:2",
-        "run":"out:2",
-        "important":"to:3",
-        "children":"and:2",
-        "side":"of:3",
-        "car":"and:2",
-        "night":"and:2",
-        "walk":"to:2",
-        "white":"house:2",
-        "sea":"level:2",
-        "began":"to:4",
-        "grow":"up:3",
-        "took":"a:3",
-        "river":"and:2",
-        "four":"years:3",
-        "carry":"out:2",
-        "state":"of:3",
-        "once":"again:3 more:2",
-        "book":"of:2",
-        "hear":"about:2",
-        "stop":"the:2",
-        "without":"a:3 the:3",
-        "second":"time:3",
-        "later":"on:2",
-        "miss":"you:2",
-        "idea":"of:3",
-        "enough":"to:4",
-        "eat":"a:2",
-        "face":"to:2",
-        "watch":"out:2",
-        "far":"away:3 from:3",
-        "really":"good:3",
-        "almost":"all:2",
-        "let":"me:4 us:3",
-        "above":"the:3",
-        "girl":"and:2",
-        "sometimes":"i:2",
-        "mountain":"and:2",
-        "young":"man:2",
-        "talk":"about:4 to:3",
-        "soon":"as:4",
-        "list":"of:3",
-        "being":"a:3",
-        "leave":"the:2",
-        "family":"and:2",
-        "body":"of:2",
-        "music":"and:2",
-        "color":"of:2",
-        "stand":"up:3",
-        "questions":"about:2",
-        "fish":"and:2",
-        "area":"of:2",
-        "mark":"the:2",
-        "dog":"and:2",
-        "horse":"and:2",
-        "problem":"is:3",
-        "complete":"the:2",
-        "room":"for:2",
-        "since":"the:3 then:3",
-        "ever":"since:2",
-        "piece":"of:4",
-        "told":"me:3 him:2",
-        "usually":"the:2",
-        "friends":"and:2",
-        "easy":"to:3",
-        "heard":"about:2",
-        "order":"to:4 of:3",
-        "red":"and:2",
-        "door":"and:2",
-        "sure":"that:3",
-        "become":"a:3",
-        "top":"of:3",
-        "across":"the:3",
-        "today":"is:2",
-        "during":"the:4",
-        "short":"time:2",
-        "better":"than:4",
-        "best":"of:3",
-        "however":"the:2",
-        "low":"level:2",
-        "hours":"a:2",
-        "whole":"thing:3",
-        "remember":"the:2",
-        "early":"morning:2",
-        "reached":"the:2",
-        "listen":"to:3",
-        "wind":"and:2",
-        "rock":"and:2",
-        "space":"and:2",
-        "covered":"with:2",
-        "fast":"as:2",
-        "several":"years:3",
-        "hold":"on:3",
-        "himself":"and:2",
-        "toward":"the:3",
-        "five":"years:3",
-        "step":"by:2",
-        "morning":"and:2",
-        "passed":"away:2",
-        "true":"story:2",
-        "hundred":"years:3",
-        "against":"the:3",
-        "pattern":"of:2",
-        "north":"and:2",
-        "slowly":"and:2",
-        "money":"and:2",
-        "map":"of:2",
-        "busy":"with:2",
-        "pulled":"out:2",
-        "draw":"a:2",
-        "voice":"of:2",
-        "seen":"as:2",
-        "cold":"and:2",
-        "cried":"out:2",
-        "plan":"to:3",
-        "notice":"that:2",
-        "south":"and:2",
-        "sing":"a:2",
-        "war":"and:2",
-        "ground":"and:2",
-        "fall":"in:2",
-        "king":"of:2",
-        "town":"of:2",
-        "unit":"of:2",
-        "figure":"out:3",
-        "certain":"that:2",
-        "field":"of:2",
-        "travel":"to:2",
-        "wood":"and:2",
-        "fire":"and:2",
-        "done":"with:2",
-        "english":"and:2",
-        "road":"to:2",
-        "half":"of:3",
-        "ten":"years:3",
-        "fly":"to:2",
-        "gave":"me:2",
-        "box":"of:2",
-        "finally":"the:2",
-        "wait":"for:3",
-        "correct":"the:2",
-        "quickly":"and:2",
-        "person":"who:2",
-        "became":"a:3",
-        "produce":"a:2",
-        "fact":"that:4 is:3",
-        "street":"and:2",
-        "inch":"of:2",
-        "nothing":"to:3",
-        "course":"of:3",
-        "stay":"in:2",
-        "wheel":"of:2",
-        "full":"of:3",
-        "force":"of:2",
-        "blue":"and:2",
-        "object":"to:2",
-        "decide":"to:3",
-        "surface":"of:2",
-        "deep":"in:2",
-        "moon":"and:2",
-        "island":"of:2",
-        "foot":"of:2",
-        "test":"of:2",
-        "record":"of:2",
-        "boat":"and:2",
-        "common":"sense:2",
-        "gold":"and:2",
-        "possible":"to:3",
-        "plane":"to:2",
-        "stead":"of:5",
-        "dry":"and:2",
-        "wonder":"if:3",
-        "thousand":"years:3",
-        "ago":"and:2",
-        "ran":"out:2",
-        "check":"out:3",
-        "game":"of:2",
-        "shape":"of:2",
-        "yes":"i:2",
-        "hot":"and:2",
-        "brought":"to:2",
-        "heat":"of:2",
-        "snow":"and:2",
-        "bring":"the:2",
-        "distant":"from:2",
-        "fill":"in:2",
-        "east":"and:2",
-        "paint":"a:2",
-        "language":"of:2",
-        "among":"the:3",
-        "ball":"and:2",
-        "wave":"of:2",
-        "drop":"of:2",
-        "heart":"of:3",
-        "present":"in:2",
-        "heavy":"and:2",
-        "dance":"with:2",
-        "engine":"of:2",
-        "position":"of:2",
-        "arm":"and:2",
-        "wide":"range:2",
-        "sail":"to:2",
-        "material":"and:2",
-        "size":"of:2",
-        "vary":"from:2",
-        "speak":"to:3",
-        "weight":"of:2",
-        "general":"public:2",
-        "ice":"and:2",
-        "matter":"of:3",
-        "circle":"of:2",
-        "pair":"of:3",
-        "include":"the:3",
-        "divide":"into:2",
-        "felt":"like:3",
-        "perhaps":"the:2",
-        "pick":"up:3",
-        "sudden":"change:2",
-        "count":"on:2",
-        "square":"feet:2",
-        "reason":"for:3",
-        "length":"of:2",
-        "represent":"the:2",
-        "art":"of:3",
-        "subject":"to:2",
-        "region":"of:2",
-        "energy":"and:2",
-        "hunt":"for:2",
-        "probable":"cause:2",
-        "bed":"and:2",
-        "brother":"and:2",
-        "egg":"and:2",
-        "ride":"a:2",
-        "cell":"phone:2",
-        "believe":"in:3 that:3",
-        "fraction":"of:2",
-        "forest":"and:2",
-        "sit":"down:3",
-        "race":"and:2",
-        "window":"of:2",
-        "store":"and:2",
-        "summer":"of:2",
-        "train":"to:2",
-        "sleep":"in:2",
-        "prove":"that:2",
-        "lone":"wolf:2",
-        "leg":"and:2",
-        "exercise":"and:2",
-        "wall":"of:2",
-        "catch":"up:2",
-        "mount":"a:2",
-        "wish":"i:2",
-        "sky":"and:2",
-        "board":"of:3",
-        "joy":"of:2",
-        "winter":"of:2",
-        "sat":"down:3",
-        "written":"by:2",
-        "wild":"and:2",
-        "instrument":"of:2",
-        "kept":"going:2",
-        "glass":"of:3",
-        "grass":"and:2",
-        "cow":"and:2",
-        "job":"is:2",
-        "edge":"of:2",
-        "sign":"of:2",
-        "visit":"the:2",
-        "past":"few:3",
-        "soft":"and:2",
-        "fun":"to:2",
-        "bright":"and:2",
-        "gas":"and:2",
-        "weather":"is:2",
-        "month":"of:2",
-        "million":"dollars:2",
-        "bear":"in:2",
-        "finish":"the:2",
-        "happy":"to:3",
-        "hope":"you:3",
-        "flower":"and:2",
-        "strange":"to:2",
-        "gone":"to:2",
-        "jump":"in:2",
-        "baby":"and:2",
-        "eight":"years:2",
-        "village":"of:2",
-        "meet":"the:2",
-        "root":"of:2",
-        "buy":"a:3",
-        "raise":"the:2",
-        "solve":"the:2",
-        "metal":"and:2",
-        "whether":"or:3",
-        "push":"the:2",
-        "seven":"years:2",
-        "paragraph":"of:2",
-        "third":"time:2",
-        "held":"in:2",
-        "hair":"and:2",
-        "describe":"the:2",
-        "cook":"a:2",
-        "floor":"of:2",
-        "either":"way:2",
-        "result":"of:3",
-        "burn":"out:2",
-        "hill":"and:2",
-        "safe":"and:2",
-        "cat":"and:2",
-        "century":"of:2",
-        "consider":"the:2",
-        "type":"of:4",
-        "law":"of:2",
-        "bit":"of:4",
-        "coast":"of:2",
-        "copy":"of:2",
-        "phrase":"is:2",
-        "silent":"and:2",
-        "tall":"and:2",
-        "sand":"and:2",
-        "soil":"and:2",
-        "roll":"out:2",
-        "temperature":"of:2",
-        "finger":"on:2",
-        "industry":"and:2",
-        "value":"of:2",
-        "fight":"for:2",
-        "lie":"in:2",
-        "beat":"the:2",
-        "excite":"the:2",
-        "natural":"resources:2",
-        "view":"of:2",
-        "sense":"of:3",
-        "ear":"and:2",
-        "else":"is:2",
-        "quite":"a:3",
-        "broke":"down:2",
-        "case":"of:3",
-        "middle":"of:4",
-        "kill":"the:2",
-        "son":"of:2",
-        "lake":"and:2",
-        "moment":"of:3",
-        "scale":"of:2",
-        "loud":"and:2",
-        "spring":"of:2",
-        "observe":"the:2",
-        "child":"and:2",
-        "straight":"to:2",
-        "nation":"is:2",
-        "dictionary":"of:2",
-        "milk":"and:2",
-        "speed":"of:2",
-        "method":"of:2",
-        "organ":"and:2",
-        "pay":"for:3",
-        "age":"of:3",
-        "section":"of:2",
-        "dress":"up:2",
-        "cloud":"of:2",
-        "surprise":"to:2",
-        "quiet":"and:2",
-        "stone":"and:2",
-        "tiny":"bit:2",
-        "climb":"up:2",
-        "cool":"down:2",
-        "design":"of:2",
-        "poor":"thing:2",
-        "lot":"of:6",
-        "experiment":"with:2",
-        "bottom":"of:3",
-        "key":"to:3",
-        "iron":"and:2",
-        "single":"day:2",
-        "stick":"with:2",
-        "flat":"out:2",
-        "twenty":"years:2",
-        "skin":"and:2",
-        "smile":"at:2",
-        "hole":"in:2",
-        "trade":"with:2",
-        "melody":"of:2",
-        "trip":"to:2",
-        "office":"of:2",
-        "receive":"the:2",
-        "row":"of:2",
-        "mouth":"of:2",
-        "exact":"same:2",
-        "symbol":"of:2",
-        "die":"in:2",
-        "least":"of:2",
-        "trouble":"with:2",
-        "shout":"out:2",
-        "except":"for:3",
-        "wrote":"a:2",
-        "seed":"of:2",
-        "tone":"of:2",
-        "join":"the:2",
-        "suggest":"that:3",
-        "clean":"up:2",
-        "break":"down:2",
-        "lady":"and:2",
-        "yard":"and:2",
-        "rise":"in:2",
-        "bad":"luck:2",
-        "blow":"up:2",
-        "blood":"and:2",
-        "touch":"with:2",
-        "grew":"up:3",
-        "cent":"of:2",
-        "mix":"of:2",
-        "team":"of:2",
-        "wire":"and:2",
-        "cost":"of:3",
-        "lost":"in:2",
-        "brown":"and:2",
-        "wear":"a:2",
-        "garden":"of:2",
-        "equal":"to:3",
-        "sent":"to:2",
-        "choose":"to:2",
-        "fell":"in:2",
-        "fit":"in:2",
-        "flow":"of:2",
-        "fair":"enough:2",
-        "bank":"of:2",
-        "collect":"the:2",
-        "save":"the:2",
-        "control":"of:3",
-        "decimal":"point:2",
-        "gentleman":"and:2",
-        "captain":"of:2",
-        "guess":"what:2",
-        "necessary":"to:3",
-        "sharp":"and:2",
-        "wing":"of:2",
-        "create":"a:3",
-        "neighbor":"and:2",
-        "wash":"your:2",
-        "bat":"and:2",
-        "rather":"than:4",
-        "crowd":"of:2",
-        "compare":"to:2",
-        "poem":"about:2",
-        "string":"of:2",
-        "bell":"and:2",
-        "depend":"on:3",
-        "meat":"and:2",
-        "rub":"off:2",
-        "tube":"of:2",
-        "famous":"for:2",
-        "dollar":"bill:2",
-        "stream":"of:2",
-        "fear":"of:2",
-        "sight":"of:2",
-        "thin":"air:2",
-        "triangle":"and:2",
-        "planet":"earth:2",
-        "hurry":"up:3",
-        "chief":"of:2",
-        "colony":"of:2",
-        "clock":"and:2",
-        "mine":"and:2",
-        "tie":"in:2",
-        "enter":"the:2",
-        "major":"part:2",
-        "fresh":"air:2",
-        "search":"for:3",
-        "send":"a:2",
-        "yellow":"and:2",
-        "gun":"and:2",
-        "allow":"the:2",
-        "print":"out:2",
-        "dead":"end:2",
-        "spot":"on:2",
-        "desert":"and:2",
-        "suit":"of:2",
-        "current":"state:2",
-        "lift":"up:2",
-        "rose":"up:2",
-        "continue":"to:4",
-        "block":"of:2",
-        "chart":"of:2",
-        "hat":"and:2",
-        "sell":"the:2",
-        "success":"of:2",
-        "subtract":"from:2",
-        "event":"of:2",
-        "particular":"time:2",
-        "deal":"with:3",
-        "swim":"in:2",
-        "term":"of:2",
-        "opposite":"of:2",
-        "wife":"and:2",
-        "shoe":"on:2",
-        "shoulder":"to:2",
-        "spread":"out:2",
-        "arrange":"for:2",
-        "camp":"and:2",
-        "invent":"a:2",
-        "cotton":"and:2",
-        "born":"in:3",
-        "determine":"the:2",
-        "quart":"of:2",
-        "nine":"years:2",
-        "truck":"and:2",
-        "noise":"of:2",
-        "level":"of:3",
-        "chance":"to:3",
-        "gather":"up:2",
-        "shop":"for:2",
-        "stretch":"out:2",
-        "throw":"out:2",
-        "shine":"on:2",
-        "property":"of:2",
-        "column":"of:2",
-        "molecule":"of:2",
-        "select":"the:2",
-        "wrong":"with:2",
-        "gray":"and:2",
-        "repeat":"the:2",
-        "require":"the:2",
-        "broad":"range:2",
-        "prepare":"for:2",
-        "salt":"and:2",
-        "nose":"and:2",
-        "plural":"of:2",
-        "anger":"and:2",
-        "claim":"to:2",
-        "continent":"of:2",
-        "oxygen":"and:2",
-        "sugar":"and:2",
-        "death":"of:3",
-        "pretty":"much:4 good:3",
-        "skill":"of:2",
-        "women":"and:2",
-        "season":"of:2",
-        "solution":"to:3",
-        "magnet":"and:2",
-        "thank":"you:6",
-        "branch":"of:2",
-        "match":"the:2",
-        "suffix":"of:2",
-        "especially":"when:2",
-        "fig":"out:2",
-        "afraid":"of:3",
-        "huge":"amount:2",
-        "sister":"and:2",
-        "steel":"and:2",
-        "discuss":"the:2",
-        "forward":"to:3",
-        "similar":"to:3",
-        "guide":"to:2",
-        "experience":"of:2",
-        "score":"of:2",
-        "apple":"and:2",
-        "bought":"a:2",
-        "led":"to:2",
-        "pitch":"in:2",
-        "coat":"of:2",
-        "mass":"of:2",
-        "card":"and:2",
-        "band":"of:2",
-        "rope":"and:2",
-        "slip":"in:2",
-        "win":"the:2",
-        "dream":"of:2",
-        "evening":"and:2",
-        "condition":"of:2",
-        "feed":"the:2",
-        "tool":"for:2",
-        "total":"of:2",
-        "basic":"needs:2",
-        "smell":"of:2",
-        "valley":"of:2",
-        "nor":"the:2",
-        "double":"check:2",
-        "seat":"of:2",
-        "arrive":"at:2",
-        "master":"of:2",
-        "track":"of:2",
-        "parent":"and:2",
-        "shore":"of:2",
-        "division":"of:2",
-        "sheet":"of:2",
-        "substance":"of:2",
-        "favor":"of:4",
-        "connect":"with:2",
-        "post":"office:2",
-        "spend":"time:3",
-        "chord":"of:2",
-        "fat":"and:2",
-        "glad":"to:3",
-        "original":"plan:2",
-        "station":"and:2",
-        "dad":"and:2",
-        "bread":"and:3",
-        "charge":"of:3",
-        "proper":"way:2",
-        "bar":"of:2",
-        "offer":"to:2",
-        "segment":"of:2",
-        "slave":"to:2",
-        "duck":"and:2",
-        "instant":"message:2",
-        "market":"and:2",
-        "degree":"of:2",
-        "populate":"the:2",
-        "chick":"and:2",
-        "dear":"friend:2",
-        "enemy":"of:2",
-        "reply":"to:2",
-        "drink":"a:2",
-        "occur":"in:2",
-        "support":"the:2",
-        "speech":"and:2",
-        "nature":"of:3",
-        "range":"of:3",
-        "steam":"and:2",
-        "motion":"of:2",
-        "path":"to:2",
-        "liquid":"and:2",
-        "log":"in:2",
-        "meant":"to:3",
-        "quotient":"of:2",
-        "teeth":"and:2",
-        "shell":"of:2",
-        "neck":"and:2",
-        "don't":"know:5 worry:3",
-        "can't":"wait:3",
-        "won't":"be:3",
-        "isn't":"it:3",
-        "aren't":"you:3",
-        "wasn't":"a:2",
-        "i'm":"not:5 sure:3 going:3",
-        "you're":"welcome:4 right:3",
-        "it's":"a:5 not:4 time:3",
-        "that's":"what:4 right:3",
-        "there's":"a:4 no:3",
-        "let's":"go:4 see:3",
-        "going":"to:7",
-        "want":"to:7",
-        "need":"to:6",
-        "have":"to:6",
-        "used":"to:4",
-        "able":"to:5",
-        "supposed":"to:4",
-        "kind":"of:6",
-        "sort":"of:5",
-        "lot":"of:6",
-        "bit":"of:4",
-        "couple":"of:4",
-        "number":"of:4",
-        "part":"of:6",
-        "end":"of:6",
-        "side":"of:3",
-        "front":"of:4",
-        "back":"of:3",
-        "top":"of:3",
-        "bottom":"of:3",
-        "middle":"of:4",
-        "rest":"of:4",
-        "result":"of:3",
-        "matter":"of:3",
-        "point":"of:3",
-        "fact":"that:4",
-        "way":"to:5",
-        "time":"to:5",
-        "chance":"to:3",
-        "right":"to:3",
-        "place":"to:3",
-        "reason":"to:3",
-        "decision":"to:2",
-        "effort":"to:2",
-        "attempt":"to:2",
-        "opportunity":"to:2",
-        "ability":"to:3"
-      };
-      var TEACHER_CORRECTIONS = {
-        "teh":"the","recieve":"receive","seperate":"separate","occured":"occurred","adress":"address",
-        "accomodate":"accommodate","acheive":"achieve","acknowlege":"acknowledge","acquaintence":"acquaintance",
-        "apparantly":"apparently","arguement":"argument","basicly":"basically","begining":"beginning",
-        "beleive":"believe","bizzare":"bizarre","bussiness":"business","calender":"calendar","cemetary":"cemetery",
-        "changable":"changeable","collegue":"colleague","comming":"coming","commited":"committed","concious":"conscious",
-        "definately":"definitely","dissapear":"disappear","dissapoint":"disappoint","embarass":"embarrass",
-        "enviroment":"environment","equiped":"equipped","existance":"existence","experiance":"experience",
-        "finaly":"finally","foriegn":"foreign","fourty":"forty","freind":"friend","goverment":"government",
-        "grammer":"grammar","happend":"happened","harrass":"harass","humurous":"humorous","immediatly":"immediately",
-        "independant":"independent","interupt":"interrupt","knowlege":"knowledge","libary":"library",
-        "maintainance":"maintenance","millenium":"millennium","neccessary":"necessary","noticable":"noticeable",
-        "occassion":"occasion","posession":"possession","preferance":"preference","publically":"publicly",
-        "realy":"really","refering":"referring","remeber":"remember","rythm":"rhythm","sieze":"seize",
-        "similiar":"similar","speach":"speech","succesful":"successful","suprise":"surprise","tommorrow":"tomorrow",
-        "truely":"truly","vaccum":"vacuum","vegeterian":"vegetarian","writting":"writing","writen":"written",
-        "accross":"across","alot":"a lot","cant":"can't","dont":"don't","wont":"won't","isnt":"isn't",
-        "didnt":"didn't","couldnt":"couldn't","shouldnt":"shouldn't","wouldnt":"wouldn't","im":"i'm",
-        "thats":"that's","whats":"what's","lets":"let's","yourself":"yourself","recieved":"received",
-        "seperated":"separated","untill":"until","withing":"within","langage":"language","libary":"library",
-        "enviroment":"environment","goverment":"government","occured":"occurred","accomodated":"accommodated",
-        "enviromental":"environmental","independantly":"independently","neccessarily":"necessarily",
-        "occassionally":"occasionally","posessive":"possessive","prefered":"preferred","refered":"referred",
-        "rember":"remember","seige":"siege","tendancy":"tendency","tomorow":"tomorrow","wierd":"weird"
-      };
-      var TEACHER_STARTERS = ["The","I","It","This","But","And","When","If","In","On","For","With","As","At","By","He","She","We","They","You","There","What","How","Why","After","Before","Because","So","Then","Now","Here","One","My","His","Her","Their","Our","Your"];
-      function teacherState() {
-        if (!l3State) return { trust: {}, accepted: 0, overridden: 0, moments: 0 };
-        if (!l3State.teacher) l3State.teacher = { trust: {}, accepted: 0, overridden: 0, moments: 0 };
-        if (!l3State.teacher.trust) l3State.teacher.trust = {};
-        return l3State.teacher;
-      }
-      function teacherTrust(pattern) {
-        var t = teacherState().trust[pattern];
-        return typeof t === "number" ? Math.max(0.15, Math.min(1.5, t)) : 1;
-      }
-      function teacherAdjust(pattern, accepted) {
-        if (!pattern) return;
-        var st = teacherState();
-        var cur = teacherTrust(pattern);
-        st.trust[pattern] = accepted ? Math.min(1.5, cur * 1.06 + 0.01) : Math.max(0.15, cur * 0.72);
-        if (accepted) st.accepted++; else st.overridden++;
-        l3Dirty = true;
-      }
-      function teacherPatience() {
-        var el = $("teacherPatience");
-        return el ? parseFloat(el.value) / 100 : 0.30;
-      }
-      function teacherMaxW(eT) {
-        return (0.08 + 0.55 * teacherPatience()) * (eT && eT.trust ? eT.trust : 1);
-      }
-      function teacherExpectation(now) {
-        var quiet = { enabled: teacherEnabled, dist: null, gate: 0, word: null, reason: "quiet",
-                      confidence: 0, partial: "", prev: null, topSymbol: -1, pattern: "", trust: 1 };
-        if (!teacherEnabled || !stream.length) return quiet;
-        var t = streamTokens();
-        var partial = t.partial ? t.partial.text : "";
-        var prevTok = t.done.length ? t.done[t.done.length - 1].text : null;
-        var prev = prevTok ? prevTok.toLowerCase().replace(/[^a-z']+$/g, "") : null;
-        var cands = [], reason = "", pattern = "", gateBase = 0;
-        function addCand(word, score, why) {
-          for (var i = 0; i < cands.length; i++) if (cands[i].word === word) { cands[i].score += score; return; }
-          cands.push({ word: word, score: score, why: why || "" });
-        }
-        if (partial) {
-          if (!/^[A-Za-z']+$/.test(partial)) return quiet;
-          var lower = partial.toLowerCase();
-          var cap = /^[A-Z]/.test(partial), allCap = partial.length > 1 && partial === partial.toUpperCase();
-          function disp(w) { return allCap ? w.toUpperCase() : cap ? w.charAt(0).toUpperCase() + w.slice(1) : w; }
-          /* standard spelling: a common misspelling you may be heading into */
-          for (var mis in TEACHER_CORRECTIONS) {
-            var std = TEACHER_CORRECTIONS[mis];
-            if (lower === mis && std.indexOf(" ") < 0) {
-              return { enabled: true, dist: null, gate: 0.8, word: disp(std), reason: "standard spelling",
-                       confidence: 0.9, partial: partial, prev: prev, topSymbol: -1,
-                       pattern: "spell:" + mis, trust: teacherTrust("spell:" + mis), correctionOnly: true };
-            }
-            if (lower.length >= 3 && mis.indexOf(lower) === 0 && std.indexOf(lower) === 0) {
-              addCand(disp(std), (TEACHER_FREQ[std] || 0.02) * 3.0, "standard spelling");
-            }
-          }
-          TEACHER_WORDS.forEach(function (w) {
-            if (w.indexOf(lower) === 0) addCand(disp(w), (TEACHER_FREQ[w] || 0.01) * (w === lower ? 1.7 : 1), "");
-          });
-          if (!cands.length) return quiet;   /* novel / name-like: teacher stays quiet */
-          reason = cands[0].why || "common word";
-          pattern = (reason === "standard spelling" ? "spell:" : "word:") + lower.slice(0, 4);
-          gateBase = Math.min(1, 0.35 + partial.length * 0.18);
-        } else {
-          var sentenceEnd = !!(prevTok && /[.!?]$/.test(prevTok));
-          var trailingSpaces = 0;
-          for (var si = stream.length - 1; si >= 0 && stream[si].k === SPACE; si--) trailingSpaces++;
-          if (sentenceEnd && trailingSpaces === 1) {
-            /* one space after a period: your double-space habit owns this
-               moment; the teacher does not shout capital over it */
-            return { enabled: true, dist: null, gate: 0.05, word: null, reason: "waiting — sentence spacing is yours",
-                     confidence: 0, partial: "", prev: prev, topSymbol: -1, pattern: "cap:sentence", trust: teacherTrust("cap:sentence") };
-          }
-          if (!prevTok || sentenceEnd) {
-            TEACHER_STARTERS.forEach(function (w, i) { addCand(w, 1 / (i + 3), "capital after period"); });
-            reason = "capital after period"; pattern = "cap:sentence"; gateBase = 0.75;
-          } else if (prev && TEACHER_BIGRAMS[prev]) {
-            TEACHER_BIGRAMS[prev].split(" ").forEach(function (pair) {
-              var kv = pair.split(":");
-              addCand(kv[0], parseFloat(kv[1]) || 1, "common phrasing");
-            });
-            reason = "common phrasing"; pattern = "bigram:" + prev; gateBase = 0.8;
-          } else if (prev && TEACHER_FREQ[prev]) {
-            ["the","a","to","of","and","in","is","that","it","was"].forEach(function (w, i) {
-              addCand(w, 1 / (i + 2), "common phrasing");
-            });
-            reason = "common phrasing"; pattern = "bigram:generic"; gateBase = 0.22;
-          } else {
-            return quiet;   /* novel previous word (a name, your coinage): quiet */
-          }
-        }
-        cands.sort(function (a, b) { return b.score - a.score; });
-        var total = cands.reduce(function (a, c) { return a + c.score; }, 0);
-        var top = cands[0];
-        var confidence = total > 0 ? top.score / total : 0;
-        var gate = Math.max(0, Math.min(1, gateBase * (0.35 + 0.65 * confidence)));
-        var dist = new Array(V).fill(0);
-        cands.slice(0, 12).forEach(function (c) {
-          var ch = partial ? (c.word.length > partial.length ? c.word[partial.length] : " ") : c.word[0];
-          var idx = KEYS.indexOf(ch);
-          if (idx >= 0) dist[idx] += c.score / total;
-        });
-        var topCh = partial ? (top.word.length > partial.length ? top.word[partial.length] : " ") : top.word[0];
-        return { enabled: true, dist: dist, gate: gate, word: top.word,
-                 reason: top.why || reason, confidence: confidence,
-                 partial: partial, prev: prev, topSymbol: KEYS.indexOf(topCh),
-                 pattern: pattern, trust: teacherTrust(pattern) };
-      }
-      function teacherObserveUserKey(k, eT, pNoTeacher) {
-        if (!eT || !eT.enabled || eT.gate < 0.35 || eT.topSymbol < 0) return;
-        var noTop = 0;
-        for (var i = 1; i < V; i++) if (pNoTeacher[i] > pNoTeacher[noTop]) noTop = i;
-        if (noTop === eT.topSymbol) return;    /* agreement is not a lesson */
-        var judgeKey = eT.pattern + "|" + (eT.prev || "") + "|" + eT.partial;
-        if (judgeKey === teacherLastJudgedKey) return;
-        teacherLastJudgedKey = judgeKey;
-        teacherAdjust(eT.pattern, k === eT.topSymbol);
-      }
-      function renderTeacher() {
-        var eT = teacherLive;
-        var expEl = $("teacherExpected"); if (!expEl) return;
-        var st = teacherState();
-        if (!teacherEnabled) {
-          expEl.textContent = "off";
-          $("teacherConf").textContent = "0%"; $("teacherWeight").textContent = "0%";
-          $("teacherBar").style.width = "0%";
-          $("teacherDetail").textContent = "teacher prior off — your layers run alone.";
-        } else if (!eT || !eT.word) {
-          expEl.textContent = "—";
-          $("teacherConf").textContent = "0%"; $("teacherWeight").textContent = "0%";
-          $("teacherBar").style.width = "0%";
-          $("teacherDetail").textContent = eT && eT.reason.indexOf("waiting") === 0
-            ? "waiting — sentence spacing is yours; it will not shout a capital over your double-space."
-            : "quiet — novel or personal context; names and coinages are yours.";
-        } else {
-          var userWord = l1Live && l1Live.word ? l1Live.word : null;
-          var teachable = eT.gate >= 0.3 && eT.topSymbol >= 0 && eT.topSymbol !== currentTop ||
-                          (userWord && userWord.toLowerCase() !== eT.word.toLowerCase() && eT.gate >= 0.3) ||
-                          eT.correctionOnly;
-          expEl.textContent = eT.word;
-          $("teacherConf").textContent = Math.round(eT.confidence * 100) + "%";
-          var w = teacherMaxW(eT) * eT.gate;
-          $("teacherWeight").textContent = Math.round(w * 100) + "%";
-          $("teacherBar").style.width = Math.min(100, w * 100).toFixed(0) + "%";
-          $("teacherDetail").textContent = teachable
-            ? "teacher suggests “" + eT.word + "” — " + eT.reason + ". Your layers lean “" +
-              (userWord || glyph(currentTop)) + "”. Accept it or override it; overriding teaches it to back off."
-            : "teacher agrees: “" + eT.word + "” — " + eT.reason + ". A nudge, never a takeover.";
-          if (teachable) {
-            var mk = eT.pattern + "|" + (eT.prev || "") + "|" + eT.partial + "|" + eT.word;
-            if (mk !== teacherLastMomentKey) { teacherLastMomentKey = mk; st.moments++; l3Dirty = true; }
-          }
-        }
-        var statsHtml =
-          "<div><span>teachable moments</span><b>" + st.moments + "</b></div>" +
-          "<div><span>accepted</span><b>" + st.accepted + "</b></div>" +
-          "<div><span>overridden (teacher backed off)</span><b>" + st.overridden + "</b></div>" +
-          "<div><span>patience</span><b>" + Math.round(teacherPatience() * 100) + "%</b></div>";
-        if (statsHtml !== renderTeacher._stats) { renderTeacher._stats = statsHtml; $("teacherStats").innerHTML = statsHtml; }
-      }
-
       /* ============================================================
          UNIFIED 4-LAYER FUSION (Present-Moment Grounded)
          Combines L0 with confidence-gated log-linear consensus across
          L1, L2, and L3 — damped immediately on present-moment pivot.
          ============================================================ */
-      function fuseHierarchy(p0, e1, e2, e3, pivot, eT) {
+      function fuseHierarchy(p0, e1, e2, e3, pivot) {
         var damp = 1 - 0.85 * Math.min(1, Math.max(0, pivot || 0));
         var l3MaxW = 0.75 + 0.55 * Math.exp(-keysSeen / 50);
         var layers = [
           { exp: e1, maxW: 0.90 },
           { exp: e2, maxW: 0.85 },
-          { exp: e3, maxW: l3MaxW },
-          { exp: eT, maxW: teacherMaxW(eT) }   /* patient: low weight, your voice wins ties */
+          { exp: e3, maxW: l3MaxW }
         ];
         var pUpper = new Array(V).fill(0), sumW = 0;
         layers.forEach(function (L) {
@@ -3703,10 +2559,9 @@
           l1Live = l1Expectation(now);
           l2Live = l2Expectation(now);
           l3Live = l3Expectation(now);
-          teacherLive = teacherExpectation(now);
           lastUpperEvalAt = now;
         }
-        currentPred = fuseHierarchy(currentRawPred, l1Live, l2Live, l3Live, presentPivot, teacherLive);
+        currentPred = fuseHierarchy(currentRawPred, l1Live, l2Live, l3Live, presentPivot);
         currentTop = 0;
         for (var i = 1; i < V; i++) if (currentPred[i] > currentPred[currentTop]) currentTop = i;
         currentConfidence = currentPred[currentTop];
@@ -3840,7 +2695,6 @@
         updateL1Live();
         renderL2Model(now);
         renderL3Model();
-        renderTeacher();
         /* Update 4-layer consensus pills */
         var rawTop = 0;
         if (currentRawPred) for (var rti = 1; rti < V; rti++) if (currentRawPred[rti] > currentRawPred[rawTop]) rawTop = rti;
@@ -4156,7 +3010,6 @@
             stream[i].provisional = false;
             stream[i].el.classList.remove("provisional");
             stream[i].el.title = "machine-inserted, confirmed";
-            if (stream[i].teacherDriven) teacherAdjust(stream[i].teacherPattern, true);
             l2AcceptCount++;
             confirmedAny = true;
           }
@@ -4215,7 +3068,7 @@
         var prev = stream.length > 1 ? stream[stream.length - 2] : null;
         var pauseMs = prev ? Math.max(0, item.at - prev.at) : 0;
         var pRaw = predict(decayState(step.hPrev, pauseMs));
-        var p = fuseHierarchy(pRaw, l1Expectation(item.at), l2Expectation(item.at), l3Expectation(item.at), presentPivot, teacherExpectation(item.at));
+        var p = fuseHierarchy(pRaw, l1Expectation(item.at), l2Expectation(item.at), l3Expectation(item.at), presentPivot);
         var rawLoss = -Math.log(Math.max(pRaw[k], 1e-9));
         var ranked = p.map(function (x, i) { return i; }).sort(function (a, b) { return p[b] - p[a]; });
         var correct = ranked[0] === k;
@@ -4227,7 +3080,6 @@
           recordDigraph(prev.k, k, pauseMs);
         }
         recordShiftLead(k, item.shiftLeadMs || 0);
-        if (last.teacherDriven) teacherAdjust(last.teacherPattern, true);
         confirmTrailingMachine();          /* earlier machine symbols: you caught up to them */
         l2AcceptCount++; l3RecordTrust(true);
         last.source = "user"; last.provisional = false; last.at = item.at;
@@ -4272,8 +3124,6 @@
         return bestCount;
       }
       function rewindLastMachine() {
-        var tailSym = stream.length ? stream[stream.length - 1] : null;
-        if (tailSym && tailSym.teacherDriven) teacherAdjust(tailSym.teacherPattern, false);
         var removed = removeSymbol();
         steps.pop();
         if (steps.length) steps[steps.length - 1].target = null;
@@ -4317,11 +3167,7 @@
         var rawPause = lastKeyAt === null ? null : Math.max(0, item.at - lastKeyAt);
         var pauseMs = !stream.length ? 0 : item.paste ? 200 : (rawPause || 0);
         var pRaw = predict(decayState(h, pauseMs));      // Layer 0, on the decayed state
-        var e1k = l1Expectation(item.at), e2k = l2Expectation(item.at), e3k = l3Expectation(item.at);
-        var eTk = teacherExpectation(item.at);
-        var pNoTeacher = fuseHierarchy(pRaw, e1k, e2k, e3k, presentPivot);
-        var p = fuseHierarchy(pRaw, e1k, e2k, e3k, presentPivot, eTk);
-        if (source === "user" && !item.paste) teacherObserveUserKey(k, eTk, pNoTeacher);
+        var p = fuseHierarchy(pRaw, l1Expectation(item.at), l2Expectation(item.at), l3Expectation(item.at), presentPivot);
         var rawLoss = -Math.log(Math.max(pRaw[k], 1e-9));  // surprise is L0's error, unflattered
         var ranked = p.map(function (x, i) { return i; }).sort(function (a, b) { return p[b] - p[a]; });
         var rank = ranked.indexOf(k) + 1;
@@ -4380,16 +3226,6 @@
         steps.push({ input: k, pauseMs: pauseMs, hPrev: hp, h: hh, target: null, targetPauseMs: 0, source: source, shiftLeadMs: leadMs });
         h = hh;
         appendSymbol(k, source, item.at);
-        if (source === "machine" && eTk && eTk.topSymbol === k) {
-          var noTopK = 0;
-          for (var nti = 1; nti < V; nti++) if (pNoTeacher[nti] > pNoTeacher[noTopK]) noTopK = nti;
-          if (noTopK !== k || pNoTeacher[k] < threshold()) {
-            var placed = stream[stream.length - 1];
-            placed.teacherDriven = true; placed.teacherPattern = eTk.pattern;
-            placed.el.classList.add("teacher");
-            placed.el.title = "teacher-driven insertion (" + eTk.reason + "), provisional — not trained on";
-          }
-        }
         resetPausePeak();
         /* Up the hierarchy, summary only — and never from a paste,
            which is not a minute of your behavior either. */
@@ -4430,7 +3266,6 @@
         h = steps.length ? steps[steps.length - 1].h.slice() : new Array(H).fill(0);
         lastKeyAt = item.at; lastUserAt = item.at; machineRun = false; resetPausePeak();
         lastUpperEvalAt = 0;
-        if (removed.teacherDriven) teacherAdjust(removed.teacherPattern, false);
         l1ObserveBackspace(removed, item.at);
 
         var moved = 0;
@@ -4527,7 +3362,7 @@
           var ms = i / STEPS * SPAN, hd = decayState(h, ms), pr = predict(hd);
           conf.push(Math.max.apply(null, pr));
           confL1.push(Math.max.apply(null, fuseHierarchy(pr, l1Live, null, null, presentPivot)));
-          confStack.push(Math.max.apply(null, fuseHierarchy(pr, l1Live, l2Live, l3Live, presentPivot, teacherLive)));
+          confStack.push(Math.max.apply(null, fuseHierarchy(pr, l1Live, l2Live, l3Live, presentPivot)));
           pk.push(timingP(ms, sp, hd, pr));
         }
         function line(vals, color, width) {
@@ -4685,16 +3520,6 @@
         l3Enabled = !l3Enabled;
         this.setAttribute("aria-pressed", String(l3Enabled));
         this.textContent = l3Enabled ? "Self-layer prior on" : "Self-layer prior off";
-        lastUpperEvalAt = 0; renderPreds(); drawPauseCurve();
-      });
-      $("teacherToggle").addEventListener("click", function () {
-        teacherEnabled = !teacherEnabled;
-        this.setAttribute("aria-pressed", String(teacherEnabled));
-        this.textContent = teacherEnabled ? "Teacher prior on" : "Teacher prior off";
-        lastUpperEvalAt = 0; renderPreds(); drawPauseCurve();
-      });
-      $("teacherPatience").addEventListener("input", function () {
-        $("teacherPatienceOut").textContent = this.value + "%";
         lastUpperEvalAt = 0; renderPreds(); drawPauseCurve();
       });
       $("freeze").addEventListener("click", function () {

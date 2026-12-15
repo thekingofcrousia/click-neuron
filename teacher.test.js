@@ -41,4 +41,10 @@ t('401 named with key hint',describeFetchError({status:401,body:'{"error":"authe
 t('parse failure named',describeFetchError({kind:'parse',status:200,body:'<html>'},'https://x/v1').includes('not JSON'));
 t('network failure names endpoint',describeFetchError({kind:'network',message:'Load failed'},'https://crousia.com/v1/chat/completions').includes('no answer from https://crousia.com/v1/chat/completions'));
 t('no logprobs retry on 401',html.includes('err.status === 400 || err.status === 422'));
+// crousia preset: small asks for a slow honest model
+t('crousia preset exists',html.includes('value="crousia"')&&html.includes('https://crousia.com/v1/chat/completions')&&html.includes('LFM2.5-1.2B-Instruct-Q4_K_M'));
+t('crousia small params',html.includes('maxTokens: 80, contextChars: 1200, topLogprobs: 3'));
+t('gemini params unchanged',/gemini:[\s\S]{0,300}maxTokens: 220, contextChars: 4000, topLogprobs: 5/.test(html));
+t('request uses preset params',html.includes('max_tokens: params.maxTokens')&&html.includes('body.top_logprobs = params.topLogprobs')&&html.includes('presetParams().contextChars'));
+t('timeout named distinctly',describeFetchError({kind:'timeout',message:'timed out after 60s'},'https://crousia.com/v1/chat/completions').includes('timed out waiting for'));
 console.log(pass+'/'+(pass+fail)+' pass'); process.exit(fail?1:0);

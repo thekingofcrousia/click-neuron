@@ -207,6 +207,7 @@
           <h2>Teacher — provider &amp; key</h2>
           <label class="field" for="preset">Preset</label>
           <select id="preset">
+            <option value="crousia">Crousia — liquid model on your box, real logprobs</option>
             <option value="gemini">Gemini (AI Studio free) — the chosen arrangement</option>
             <option value="groq">Groq — free, fast, big models, NO logprobs</option>
             <option value="openrouter">OpenRouter — :free models, logprobs sometimes</option>
@@ -554,6 +555,12 @@
           return "HTTP " + err.status + hint +
             (err.body ? " — " + String(err.body).slice(0, 160) : "");
         }
+        if (err && err.kind === "timeout") {
+          return "timed out waiting for " + endpoint + " (" +
+            (err.message || "no answer in time") +
+            ") — the model may still be thinking; a smaller ask or a " +
+            "shorter document helps. Nothing was faked.";
+        }
         return "no answer from " + endpoint + " (" +
           ((err && err.message) || "network error") +
           ") — the request never completed: wrong endpoint, CORS " +
@@ -567,9 +574,21 @@
                  doc: "teacher.doc.v1" };
 
       var PRESETS = {
+        crousia: {
+          endpoint: "https://crousia.com/v1/chat/completions",
+          model: "LFM2.5-1.2B-Instruct-Q4_K_M", logprobs: true,
+          maxTokens: 80, contextChars: 1200, topLogprobs: 3, timeoutMs: 60000,
+          budget: "your box, your model — no quota but patience",
+          hint: "The liquid model on crousia.com (LFM2.5-1.2B under llama.cpp). " +
+                "API key = your web password. Native logprobs, so the confidence " +
+                "gate is ON. Asks are kept small (80 tokens, last 1200 chars) " +
+                "because it thinks at typing speed (~14 tok/s) and Safari/" +
+                "Cloudflare kill long requests — small and honest beats big and dead."
+        },
         groq: {
           endpoint: "https://api.groq.com/openai/v1/chat/completions",
           model: "openai/gpt-oss-120b", logprobs: false,
+          maxTokens: 220, contextChars: 4000, topLogprobs: 5, timeoutMs: 120000,
           budget: "~30 req/min, ~1000/day free",
           hint: "Groq free tier: big fast models, no card. It does NOT return logprobs " +
                 "(asking errors), so there is no confidence gate with Groq — the pause " +
@@ -578,6 +597,7 @@
         openrouter: {
           endpoint: "https://openrouter.ai/api/v1/chat/completions",
           model: "meta-llama/llama-3.3-70b-instruct:free", logprobs: true,
+          maxTokens: 220, contextChars: 4000, topLogprobs: 5, timeoutMs: 120000,
           budget: "~50 req/day free (:free models)",
           hint: "OpenRouter :free models: about 50 requests/day without credit. Logprobs " +
                 "are returned by some models/routes and not others — the gate readout " +
@@ -586,6 +606,7 @@
         gemini: {
           endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
           model: "gemini-2.5-flash", logprobs: true,
+          maxTokens: 220, contextChars: 4000, topLogprobs: 5, timeoutMs: 120000,
           budget: "free tier, daily quotas",
           hint: "The arrangement, plainly: on the AI Studio free tier, Google may use " +
                 "prompts and responses to improve its products, with human review. That is " +
@@ -597,6 +618,7 @@
         },
         custom: {
           endpoint: "", model: "", logprobs: true,
+          maxTokens: 220, contextChars: 4000, topLogprobs: 5, timeoutMs: 120000,
           budget: "your endpoint, your budget",
           hint: "Any OpenAI-compatible chat-completions endpoint. Logprobs are requested; " +
                 "if the endpoint rejects them, the request retries once without and the " +
@@ -625,6 +647,7 @@
       try { doc = WeDocument.fromJSON(JSON.parse(localStorage.getItem(LS.doc) || "null")); }
       catch (e) { doc = new WeDocument(); }
 
+      if (!PRESETS[settings.preset]) settings.preset = "gemini";
       var state = {
         lastUserKeyAt: 0, lastUserChar: "", typing: false,
         buffer: null,        // {chars:[{ch,prob,token}], pos, context, gated, stoppedAt, rawTokens}
@@ -800,9 +823,16 @@
       }
 
       /* ---------- fetching the continuation ---------- */
+      function presetParams() {
+        var p = PRESETS[settings.preset] || {};
+        return { maxTokens: p.maxTokens || 220,
+                 contextChars: p.contextChars || 4000,
+                 topLogprobs: p.topLogprobs || 5,
+                 timeoutMs: p.timeoutMs || 120000 };
+      }
       function contextTail() {
-        var t = doc.text();
-        return t.length > 4000 ? t.slice(-4000) : t;
+        var t = doc.text(), limit = presetParams().contextChars;
+        return t.length > limit ? t.slice(-limit) : t;
       }
       function maybeFetch(force) {
         if (!settings.teacherOn || state.fetching) { refreshState(); return; }
@@ -858,6 +888,7 @@
         renderBuffer(); renderStats();
       }
       function requestOnce(withLogprobs, context) {
+        var params = presetParams();
         var body = {
           model: settings.model,
           messages: [
@@ -866,16 +897,30 @@
               "Output only the continuation.\n\n---\n" + context }
           ],
           temperature: 0.7,
-          max_tokens: 220
+          max_tokens: params.maxTokens
         };
-        if (withLogprobs) { body.logprobs = true; body.top_logprobs = 5; }
-        return fetch(settings.endpoint.trim(), {
+        if (withLogprobs) { body.logprobs = true; body.top_logprobs = params.topLogprobs; }
+        var controller = ("AbortController" in window) ? new AbortController() : null;
+        var timer = controller ? setTimeout(function () { controller.abort(); },
+                                           params.timeoutMs) : null;
+        var opts = {
           method: "POST",
           headers: { "Content-Type": "application/json",
                      "Authorization": "Bearer " + settings.apiKey.trim() },
           body: JSON.stringify(body)
-        }).catch(function (e) {
-          e.kind = "network"; throw e;
+        };
+        if (controller) opts.signal = controller.signal;
+        return fetch(settings.endpoint.trim(), opts).catch(function (e) {
+          e.kind = (e && e.name === "AbortError") ? "timeout" : "network";
+          if (e.kind === "timeout")
+            e.message = "timed out after " + Math.round(params.timeoutMs / 1000) + "s";
+          throw e;
+        }).then(function (r) {
+          if (timer) clearTimeout(timer);
+          return r;
+        }, function (e) {
+          if (timer) clearTimeout(timer);
+          throw e;
         }).then(function (r) {
           return r.text().then(function (txt) {
             if (!r.ok) { var e = new Error("http"); e.status = r.status; e.body = txt; throw e; }

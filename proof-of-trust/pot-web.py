@@ -114,11 +114,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- reverse proxy (HTTP + websocket upgrade) ---------------------
     def _proxy(self, upstream, upstream_path, cors=False):
+        """Returns outcome dict {status, bytes, error} for chain
+        logging — never body, never password."""
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length) if length else b""
         try:
             sock = socket.create_connection(upstream, timeout=10)
-        except OSError:
+        except OSError as e:
             msg = b"upstream not running\n"
             self.send_response(502)
             if cors:
@@ -126,7 +128,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(msg)))
             self.end_headers()
             self.wfile.write(msg)
-            return
+            return {"status": 502, "bytes": len(msg),
+                    "error": f"upstream connect: {e}"}
+        # Generation happens before headers on llama-server; a slow
+        # honest model needs minutes of patience, not seconds.
+        sock.settimeout(180)
         skip = {"host", "connection", "authorization", "content-length",
                 "proxy-connection"}
         lines = [f"{self.command} {upstream_path} HTTP/1.1",
@@ -142,30 +148,60 @@ class Handler(BaseHTTPRequestHandler):
             lines.append("Connection: close")
         if length:
             lines.append(f"Content-Length: {length}")
-        sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode() + body)
+        try:
+            sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode() + body)
+        except OSError as e:
+            sock.close()
+            return {"status": None, "bytes": 0,
+                    "error": f"upstream send: {e}"}
         self.close_connection = True
-        if upgrade:
-            self._relay_websocket(sock)
-        else:
-            self._relay_http(sock, cors)
-        sock.close()
+        try:
+            if upgrade:
+                self._relay_websocket(sock)
+                return {"status": 101, "bytes": None, "error": None}
+            return self._relay_http(sock, cors)
+        finally:
+            sock.close()
 
     def _relay_http(self, sock, cors):
         # Read status line + headers, inject CORS, then stream body.
+        # Returns {status, bytes, error}: bytes = body bytes relayed;
+        # error names truncation (upstream Content-Length not met),
+        # upstream silence, or client disconnect. Never the body.
         buf = b""
-        while b"\r\n\r\n" not in buf:
-            chunk = sock.recv(65536)
-            if not chunk:
-                break
-            buf += chunk
-        head, _, rest = buf.partition(b"\r\n\r\n")
-        # Strip upstream CORS + hop-by-hop headers: llama-server sends an
-        # empty Access-Control-Allow-Origin, and forwarding it alongside
-        # ours gives a duplicate ACAO header, which Safari rejects.
+        try:
+            while b"\r\n\r\n" not in buf:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+        except OSError as e:
+            return {"status": None, "bytes": 0,
+                    "error": f"upstream headers: {e}"}
+        head, sep, rest = buf.partition(b"\r\n\r\n")
+        if not sep:
+            return {"status": None, "bytes": 0,
+                    "error": "upstream closed before headers"}
         lines = head.split(b"\r\n")
+        status = None
+        try:
+            status = int(lines[0].split()[1])
+        except (IndexError, ValueError):
+            pass
+        declared = None
         kept = [lines[0]]
         for line in lines[1:]:
             name = line.split(b":", 1)[0].strip().lower()
+            if name == b"content-length":
+                try:
+                    declared = int(line.split(b":", 1)[1].strip())
+                except ValueError:
+                    declared = None
+            # Strip upstream CORS + hop-by-hop: llama-server sends an
+            # empty Access-Control-Allow-Origin, and forwarding it
+            # alongside ours gives a duplicate ACAO, which Safari
+            # rejects. Content-Length is kept verbatim — it prices
+            # the exact body bytes we relay below.
             if name.startswith(b"access-control-"):
                 continue
             if name in (b"connection", b"keep-alive", b"proxy-connection"):
@@ -177,17 +213,29 @@ class Handler(BaseHTTPRequestHandler):
                     b"Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
                     b"Access-Control-Allow-Headers: "
                     b"Authorization, Content-Type\r\n")
-        out += b"Connection: close\r\n\r\n" + rest
+        out += b"Connection: close\r\n\r\n"
+        relayed = 0
+        error = None
         try:
             self.wfile.write(out)
-            while True:
+            if rest:
+                self.wfile.write(rest)
+                relayed += len(rest)
+            while declared is None or relayed < declared:
                 chunk = sock.recv(65536)
                 if not chunk:
                     break
                 self.wfile.write(chunk)
+                relayed += len(chunk)
             self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError):
-            pass
+        except (BrokenPipeError, ConnectionResetError) as e:
+            error = f"client disconnect after {relayed} bytes: {e}"
+        except OSError as e:
+            error = f"relay after {relayed} bytes: {e}"
+        if error is None and declared is not None and relayed != declared:
+            error = (f"truncated: upstream declared {declared} bytes, "
+                     f"relayed {relayed}")
+        return {"status": status, "bytes": relayed, "error": error}
 
     def _relay_websocket(self, sock):
         client = self.connection
@@ -246,7 +294,18 @@ class Handler(BaseHTTPRequestHandler):
                 "auth": scheme})
             if not authorized:
                 return self._reject(cors=True)
-            return self._proxy(MODEL_UPSTREAM, self.path, cors=True)
+            started = time.monotonic()
+            outcome = self._proxy(MODEL_UPSTREAM, self.path, cors=True)
+            # Outcome in the chain (status/bytes/duration/error —
+            # never body or password) so a dead teacher request is
+            # diagnosable from one tail: did the model answer, how
+            # much was relayed, how long did it take, what broke.
+            log.append("web", "model_response", {
+                "path": path[:120], "status": outcome.get("status"),
+                "bytes": outcome.get("bytes"),
+                "duration_ms": round((time.monotonic() - started) * 1000),
+                "error": outcome.get("error")})
+            return
 
         log.append("web", "http_request", {
             "method": self.command, "path": self.path[:200],

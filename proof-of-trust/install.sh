@@ -195,7 +195,7 @@ Group=guest
 Environment=POT_GUEST=1
 Environment=POT_SESSION_TIMEOUT=600
 Environment=POT_IDLE_TIMEOUT=180
-ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 4 /usr/bin/python3 $OPT/pot-shell.py
+ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 4 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-shell.py
 Restart=on-failure
 RestartSec=10
 # Sandbox: guest plays in a small room. No sudo (not in the group),
@@ -337,12 +337,16 @@ cat <<'DONE'
 All up, and open. No password anywhere. From your phone:
 
   https://crousia.com
-             talk to the little model right on the page (its words
-             are underlined by how sure it was), watch the chain
-             count its memories, tap through to the terminal.
+             THE TERMINAL, full screen, no login. The little model
+             watches the whole stream — prompt, commands, output —
+             and in a pause it types, at human tempo, only where
+             confident. Its newline executes only if confidence at
+             that newline clears the bar; otherwise the command
+             sits typed for your own Enter, or erasure. Type and
+             it stops instantly. /terminal is the same door;
+             /page is the old writing page, unadvertised.
 
-  Terminal   https://crousia.com/terminal
-             straight into a shell as guest — no login. Sandboxed:
+  Sandboxed:
              no sudo, cannot read your home, the chain state, or
              /etc/proof-of-trust; 10-minute sessions, small CPU/
              memory/process caps, no outbound network, home wipes

@@ -19,8 +19,12 @@ import socket as _socket
 import os
 import pty
 import select
+import math
+import re
 import signal
 import struct
+import threading
+import urllib.request
 import sys
 import termios
 import time
@@ -70,6 +74,86 @@ def secret_mode(fd: int) -> bool:
         return False
 
 
+# ------------------------------------------------------------------
+# The model in the stream. One stream of consciousness: prompt,
+# typed commands, output — every symbol on the page is the model's
+# context, raw completion, no chat template, no tool calls. In a
+# real pause it continues the stream by typing at human tempo.
+# Confidence gate is the mysterious page's hysteresis gate, plus
+# THE NEWLINE GATE: a model newline only executes if confidence at
+# that newline clears a higher bar; below it, the command sits
+# typed-but-unexecuted for the human's own Enter, or erasure.
+GATE = {"window": 5, "start_avg": 0.25, "floor": 0.10,
+        "hard_floor": 0.02, "newline_bar": 0.50}
+ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
+
+def clean_transcript(raw: bytes) -> str:
+    text = raw.decode("utf-8", "replace")
+    text = ANSI.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
+    text = "".join(c for c in text if c >= " " or c in "\n\t")
+    return text
+
+def gate_tokens(toks):
+    """toks: [{token, logprob}] -> (text_to_type, execute, newline_prob).
+    Hysteresis gate; stops before first newline token, whose
+    probability decides execution separately."""
+    def prob(t):
+        lp = t.get("logprob")
+        return math.exp(lp) if isinstance(lp, (int, float)) else None
+    first = []
+    for t in toks:
+        tok = t.get("token") or ""
+        if tok.strip() == "" and "\n" not in tok:
+            continue
+        if "\n" in tok:
+            break
+        pr = prob(t)
+        if pr is None:
+            break
+        first.append(pr)
+        if len(first) >= GATE["window"]:
+            break
+    if not first or sum(first) / len(first) < GATE["start_avg"]:
+        return "", False, None
+    out, seen = "", 0
+    for t in toks:
+        tok = t.get("token") or ""
+        pr = prob(t)
+        if "\n" in tok:
+            before = tok.split("\n")[0]
+            if before and pr is not None and pr >= GATE["hard_floor"]:
+                out += before
+            execute = bool(out.strip()) and pr is not None \
+                and pr >= GATE["newline_bar"]
+            return out, execute, pr
+        if tok.strip() == "":
+            out += tok
+            continue
+        if pr is None or pr < GATE["hard_floor"]:
+            break
+        if seen >= GATE["window"] and pr < GATE["floor"]:
+            break
+        out += tok
+        seen += 1
+        if len(out) > 200:
+            break
+    return out, False, None
+
+def ask_model(transcript: str):
+    body = json.dumps({
+        "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 3,
+        "temperature": 0.5, "post_sampling_probs": False,
+        "cache_prompt": True,
+        "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
+    req = urllib.request.Request(
+        "http://127.0.0.1:8080/completion", data=body,
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        j = json.load(r)
+    toks = j.get("completion_probabilities") or []
+    return gate_tokens(toks)
+
+
 def main() -> int:
     user = os.environ.get("USER", "unknown")
     src = os.environ.get("SSH_CLIENT", "").split(" ")[0]
@@ -117,8 +201,32 @@ def main() -> int:
     raw[6][termios.VTIME] = 0
     termios.tcsetattr(0, termios.TCSANOW, raw)
 
-    line, intervals, last_t = [], [], None
+    line, intervals, last_t = [], [], None  # line: [(char, origin)]
+    transcript = bytearray()
+    last_output = time.monotonic()
+    machine_queue = []          # chars the model will type
+    machine_execute = False     # newline gate passed?
+    machine_newline_prob = None
+    machine_tail = 0            # machine chars at end of current line
+    fetching = threading.Event()
+    fetch_result = {}
+    hold_until_human_chars = 0
+    human_chars = 0
+    next_machine_at = 0.0
+    fetch_invited_at = 0.0
+    human_input_at = time.monotonic()
+    model_enabled = guest and not os.environ.get("POT_NO_MODEL")
+    pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "2.5"))
     secret_keys, secret_intervals, secret_start = 0, [], None
+    def fetch_worker(text):
+        try:
+            fetch_result["value"] = ask_model(text)
+        except Exception as e:
+            fetch_result["value"] = ("", False, None)
+            fetch_result["error"] = repr(e)
+        finally:
+            fetching.set()
+
     try:
         while True:
             if session_deadline and time.monotonic() > session_deadline:
@@ -129,7 +237,7 @@ def main() -> int:
                 os.write(1, b"\r\n[guest session idle -- "
                             b"the chain remembers. come back.]\r\n")
                 break
-            r, _, _ = select.select([0, master], [], [], 1.0)
+            r, _, _ = select.select([0, master], [], [], 0.05)
             if master in r:
                 try:
                     data = os.read(master, 65536)
@@ -138,12 +246,26 @@ def main() -> int:
                 if not data:
                     break
                 os.write(1, data)
+                transcript.extend(data)
+                del transcript[:-16384]
+                last_output = time.monotonic()
             if 0 in r:
                 data = os.read(0, 1024)
                 if not data:
                     break
                 now = time.monotonic()
                 last_input = now
+                human_input_at = now
+                if machine_queue:
+                    # Human types: model stops instantly. Same char
+                    # merges (never doubled); anything else discards
+                    # the rest of its thought.
+                    first = data[:1].decode("utf-8", "ignore")
+                    if machine_queue and machine_queue[0] == first:
+                        machine_queue.pop(0)
+                    else:
+                        machine_queue = []
+                        machine_execute = False
                 os.write(master, data)
                 for byte in data:
                     ch = chr(byte)
@@ -166,20 +288,96 @@ def main() -> int:
                         intervals.append((now - last_t) * 1000.0)
                     last_t = now
                     if ch in "\r\n":
-                        text = "".join(line)
+                        text = "".join(c for c, _ in line)
+                        origins = {o for _, o in line}
+                        origin = ("machine" if origins == {"machine"}
+                                  else "mixed" if "machine" in origins
+                                  else "human")
                         if text.strip():
                             log.append(user, "command", {
-                                "text": text,
+                                "text": text, "origin": origin,
                                 "intervals_ms": [round(i, 2) for i in intervals]})
-                            if stack is not None and text and \
-                                    len(intervals) == max(len(text) - 1, 0):
+                            # Machine chars are provisional and NEVER
+                            # trained on: learner only sees pure human.
+                            if origin == "human" and stack is not None \
+                                    and text and len(intervals) == max(len(text) - 1, 0):
                                 stack.observe_typing(text, intervals)
                         line, intervals = [], []
+                        machine_tail = 0
                     elif ch in "\x7f\x08":
                         if line:
-                            line.pop()  # correction: interval kept, char removed
+                            _, org = line.pop()
+                            if org == "machine":
+                                # Rejection: erasing its words backs
+                                # it off until 40 human chars.
+                                machine_queue = []
+                                machine_execute = False
+                                machine_tail = max(0, machine_tail - 1)
+                                hold_until_human_chars = human_chars + 40
+                    elif ch in "\x03\x15":  # Ctrl-C / Ctrl-U
+                        line, intervals = [], []
+                        machine_tail = 0
+                        machine_queue = []
+                        machine_execute = False
                     elif ch >= " ":
-                        line.append(ch)
+                        line.append((ch, "human"))
+                        human_chars += 1
+                        machine_tail = 0
+            # --- the model, in the pause ---
+            now = time.monotonic()
+            if fetch_result.get("value") is not None and fetching.is_set():
+                text, execute, nprob = fetch_result.pop("value")
+                fetching.clear()
+                # Only type if the human is still pausing and the
+                # stream hasn't moved under the thought.
+                if text and human_input_at <= fetch_invited_at:
+                    machine_queue = list(text)
+                    machine_execute = execute
+                    machine_newline_prob = nprob
+                    next_machine_at = now
+                    log.append(user, "machine_typed", {
+                        "text": text[:200], "execute": execute,
+                        "newline_prob": nprob})
+            if machine_queue and now >= next_machine_at:
+                if now - last_input < 0.4:
+                    machine_queue = []  # human resumed; stop
+                    machine_execute = False
+                else:
+                    ch = machine_queue.pop(0)
+                    os.write(master, ch.encode())
+                    if ch >= " ":
+                        line.append((ch, "machine"))
+                        machine_tail += 1
+                    next_machine_at = now + 0.09  # human tempo
+                    if not machine_queue and machine_execute:
+                        # Newline gate passed: execute. Below the bar
+                        # we never reach here — command sits typed,
+                        # awaiting the human's own Enter or erasure.
+                        os.write(master, b"\r")
+                        text = "".join(c for c, _ in line)
+                        origins = {o for _, o in line}
+                        log.append(user, "command", {
+                            "text": text,
+                            "origin": "machine" if origins == {"machine"} else "mixed",
+                            "intervals_ms": []})
+                        line, intervals = [], []
+                        machine_tail = 0
+                        machine_execute = False
+                        last_input = now  # let output settle; no chain-reaction
+            elif (model_enabled and not machine_queue
+                    and not fetching.is_set()
+                    and human_chars >= hold_until_human_chars
+                    and now - last_input >= pause_needed
+                    and now - last_output >= 0.8
+                    and len(transcript) > 20):
+                fetching.set()
+                fetch_result.clear()
+                # One stream: prompt, commands, output, all of it.
+                threading.Thread(
+                    target=fetch_worker,
+                    args=(clean_transcript(bytes(transcript)),),
+                    daemon=True).start()
+                fetch_invited_at = last_input  # one thought per pause
             # reap child?
             done, status = os.waitpid(pid, os.WNOHANG)
             if done:

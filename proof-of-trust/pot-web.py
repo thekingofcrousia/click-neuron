@@ -3,7 +3,9 @@
 anywhere public. Jeremiah's SSH key is his own door; the toy itself
 is unguarded, because a guard would contradict the proof.
 
-  /            phone-first front page (talk to the model, terminal)
+  /            THE TERMINAL, full screen — the model watches the
+               stream and types in pauses (newline-gated)
+  /page        the mysterious writing page, unadvertised
   /terminal/*  ttyd on 127.0.0.1:7681, sandboxed `guest` user,
                recorded through pot-shell into the chain
   /v1/*        llama-server on 127.0.0.1:8080, open, CORS,
@@ -285,13 +287,18 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             minute.web_hits += 1
 
-        if path == "/terminal" or path.startswith("/terminal/"):
+        if path in ("/", "/token", "/ws") or path == "/terminal" \
+                or path.startswith("/terminal/"):
+            # Front door is the terminal itself. ttyd serves its
+            # page at /, token at /token, websocket at /ws; the
+            # same under /terminal for the old address.
             # Open. The sandbox is the guest user + systemd limits,
             # not a password. Session recorded via pot-shell.
             log.append("web", "terminal_request", {
                 "src": visitor_id(self),
                 "upgrade": self.headers.get("Upgrade", "")[:20]})
-            upstream_path = path[len("/terminal"):] or "/"
+            upstream_path = (path[len("/terminal"):] or "/") \
+                if path.startswith("/terminal") else path
             return self._proxy(TERMINAL_UPSTREAM, upstream_path + query)
 
         if path.startswith("/v1/") or path == "/completion":
@@ -350,10 +357,14 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/chain-info":
             return self._json(200, {"head": log.head,
                                     "records": log.seq})
-        else:
+        elif path == "/page":
             body = page_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+        else:
+            body = b"\n"
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -367,7 +378,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 RECORD_KINDS = {"guest_session_start", "guest_session_end",
-                "command", "password_prompt", "self_update"}
+                "command", "password_prompt", "self_update",
+                "machine_typed"}
 
 
 def record_socket_server():
@@ -460,11 +472,24 @@ def _record_conn(conn):
                         iv = data.get("intervals_ms") or []
                         iv = [float(x) for x in iv[:500]
                               if isinstance(x, (int, float))]
+                        origin = str(data.get("origin", "human"))[:10]
+                        if origin not in ("human", "machine", "mixed"):
+                            origin = "human"
                         log.append("guest", "command",
-                                   {"text": text, "intervals_ms": iv})
-                        if text and len(iv) == max(len(text) - 1, 0):
+                                   {"text": text, "origin": origin,
+                                    "intervals_ms": iv})
+                        # Machine chars never trained on.
+                        if origin == "human" and text and \
+                                len(iv) == max(len(text) - 1, 0):
                             with lock:
                                 stack.observe_typing(text, iv)
+                    elif kind == "machine_typed":
+                        log.append("guest", "machine_typed", {
+                            "text": str(data.get("text", ""))[:200],
+                            "execute": bool(data.get("execute")),
+                            "newline_prob": data.get("newline_prob")
+                            if isinstance(data.get("newline_prob"),
+                                          (int, float)) else None})
                     elif kind == "password_prompt":
                         # timing only, never content — hard line
                         log.append("guest", "password_prompt", {

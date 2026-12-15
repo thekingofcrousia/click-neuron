@@ -64,11 +64,15 @@ play nice. the little model lives at crousia.com.
 EOF
 sudo chown guest:guest /home/guest/README.txt
 
-# ---- packages ----
-say "installing build tools (apt)"
-sudo apt-get update -qq
-sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-  curl ca-certificates git cmake build-essential libssl-dev >/dev/null
+# ---- packages (skipped on self-update when tools already exist) ----
+if [ "${POT_SELF_UPDATE:-}" = 1 ] && command -v curl git cmake >/dev/null; then
+  say "build tools present; skipping apt (self-update)"
+else
+  say "installing build tools (apt)"
+  sudo apt-get update -qq
+  sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+    curl ca-certificates git cmake build-essential libssl-dev >/dev/null
+fi
 
 # ---- ttyd (static aarch64; Debian 12 has no ttyd package) ----
 if [ ! -x /usr/local/bin/ttyd ]; then
@@ -111,8 +115,9 @@ if [ ! -x "$OPT/llama.cpp/build/bin/llama-server" ]; then
 fi
 "$OPT/llama.cpp/build/bin/llama-server" --version || true
 
-# ---- updated pot-web + pot-shell + front page, with rollback ----
-for f in pot-web.py pot-shell.py mysterious.html; do
+# ---- updated pot-web + pot-shell + front page + updater, rollback ----
+CHANGED_WEB=0 CHANGED_TERM=0 CHANGED_LLAMA=0 CHANGED_NONE=0
+for f in pot-web.py pot-shell.py mysterious.html pot-update.py; do
   say "installing $f"
   curl -fsSL "$RAW_BASE/$f" -o "/tmp/$f.new"
   case "$f" in *.py) python3 -m py_compile "/tmp/$f.new" \
@@ -120,13 +125,29 @@ for f in pot-web.py pot-shell.py mysterious.html; do
   if ! cmp -s "/tmp/$f.new" "$OPT/$f" 2>/dev/null; then
     [ -f "$OPT/$f" ] && sudo cp "$OPT/$f" "$OPT/$f.bak-$(date +%Y%m%d%H%M%S)"
     sudo install -m 644 -o root -g root "/tmp/$f.new" "$OPT/$f"
+    case "$f" in
+      pot-web.py|mysterious.html) CHANGED_WEB=1;;
+      pot-shell.py) CHANGED_TERM=1;;
+    esac
   fi
 done
-sudo chmod 755 "$OPT/pot-shell.py"
+sudo chmod 755 "$OPT/pot-shell.py" "$OPT/pot-update.py"
 
 # ---- systemd units ----
 say "writing systemd units"
-sudo tee /etc/systemd/system/pot-terminal.service >/dev/null <<EOF
+# write_unit <name> <changed-flag-var>: install unit from stdin only
+# if it differs, so self-updates restart only what actually changed.
+write_unit() {
+  local name="$1" flag="$2" tmp
+  tmp=$(mktemp)
+  cat > "$tmp"
+  if ! sudo cmp -s "$tmp" "/etc/systemd/system/$name" 2>/dev/null; then
+    sudo install -m 644 -o root -g root "$tmp" "/etc/systemd/system/$name"
+    eval "$flag=1"
+  fi
+  rm -f "$tmp"
+}
+write_unit pot-terminal.service CHANGED_TERM <<EOF
 [Unit]
 Description=Proof-of-trust OPEN web terminal (ttyd as guest, localhost only)
 After=network.target pot-web.service
@@ -168,7 +189,7 @@ LimitFSIZE=64M
 WantedBy=multi-user.target
 EOF
 
-sudo tee /etc/systemd/system/pot-llama.service >/dev/null <<EOF
+write_unit pot-llama.service CHANGED_LLAMA <<EOF
 [Unit]
 Description=Proof-of-trust local model (llama-server, localhost only)
 After=network.target
@@ -186,9 +207,55 @@ Nice=10
 WantedBy=multi-user.target
 EOF
 
+# ---- self-updater: the box keeps itself current, no manual runs ----
+write_unit pot-update.service CHANGED_NONE <<EOF
+[Unit]
+Description=Proof-of-trust self-update from click-neuron repo
+After=network-online.target pot-web.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 $OPT/pot-update.py
+EOF
+
+write_unit pot-update.timer CHANGED_NONE <<EOF
+[Unit]
+Description=Check for proof-of-trust updates every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+
 sudo systemctl daemon-reload
 sudo systemctl enable pot-terminal.service pot-llama.service
-sudo systemctl restart pot-web.service pot-terminal.service pot-llama.service
+sudo systemctl enable --now pot-update.timer
+# Restart only what changed (or what is not running). The model in
+# particular is left alone unless its unit changed.
+restart_if() { # flag service
+  if [ "$1" = 1 ] || ! systemctl is-active --quiet "$2"; then
+    say "restarting $2"
+    sudo systemctl restart "$2"
+  else
+    say "$2 unchanged, leaving it running"
+  fi
+}
+restart_if "$CHANGED_WEB" pot-web.service
+restart_if "$CHANGED_TERM" pot-terminal.service
+restart_if "$CHANGED_LLAMA" pot-llama.service
+# If this install came from a known commit, tell the updater so it
+# does not redo the same work on its first tick.
+if [ -n "${POT_COMMIT:-}" ]; then
+  sudo install -d -m 750 -o root -g jeremiah /var/lib/proof-of-trust
+  printf '{"commit": "%s"}\n' "$POT_COMMIT" | \
+    sudo tee /var/lib/proof-of-trust/update-state.json >/dev/null
+fi
 
 # ---- verify, loudly ----
 say "verifying"
@@ -239,4 +306,10 @@ All up, and open. No password anywhere. From your phone:
 
 Your SSH key door is unchanged. The toy itself is unguarded,
 because openness is the proof.
+
+And this was the last install you run. The box now checks the
+click-neuron repo every 5 minutes and updates itself — syntax-
+checked, backed up, rolled back if unhealthy, every update
+recorded in the chain. Pushes go live within minutes.
+Stop it any time: sudo systemctl disable --now pot-update.timer
 DONE

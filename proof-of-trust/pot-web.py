@@ -367,7 +367,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 RECORD_KINDS = {"guest_session_start", "guest_session_end",
-                "command", "password_prompt"}
+                "command", "password_prompt", "self_update"}
 
 
 def record_socket_server():
@@ -392,7 +392,20 @@ def record_socket_server():
                          daemon=True).start()
 
 
+def _peer_uid(conn):
+    """SO_PEERCRED: who is really on the other end of the socket."""
+    try:
+        import struct
+        cred = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED,
+                               struct.calcsize("iII"))
+        _pid, uid, _gid = struct.unpack("iII", cred)
+        return uid
+    except Exception:
+        return None
+
+
 def _record_conn(conn):
+    peer_uid = _peer_uid(conn)
     try:
         conn.settimeout(30)
         buf = b""
@@ -433,6 +446,24 @@ def _record_conn(conn):
                             "intervals_ms": [float(x) for x in
                                              (data.get("intervals_ms") or [])[:500]
                                              if isinstance(x, (int, float))]})
+                    elif kind == "self_update":
+                        # Only root (pot-update.service) or jeremiah
+                        # may record an update; guest cannot forge one.
+                        try:
+                            import pwd
+                            owner_uid = pwd.getpwnam("jeremiah").pw_uid
+                        except Exception:
+                            owner_uid = None
+                        if peer_uid not in (0, owner_uid):
+                            continue
+                        commit = str(data.get("commit", ""))[:40]
+                        files = [str(x)[:60] for x in
+                                 (data.get("files") or [])[:10]
+                                 if isinstance(x, str)]
+                        log.append("system", "self_update", {
+                            "commit": commit, "files": files,
+                            "result": str(data.get("result", ""))[:20],
+                            "detail": str(data.get("detail", ""))[:300]})
                     else:
                         log.append("guest", kind, {})
                 except Exception:

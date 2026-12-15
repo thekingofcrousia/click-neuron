@@ -81,6 +81,11 @@ else
 fi
 
 # ---- llama.cpp (built on-box: native ARM, no glibc surprises) ----
+# $OPT itself is root-owned (stage 1); pre-create the clone target owned
+# by jeremiah so git/cmake can write there. Also repairs a partial
+# root-owned tree from an earlier failed run.
+sudo install -d -o jeremiah -g jeremiah "$OPT/llama.cpp"
+sudo chown -R jeremiah:jeremiah "$OPT/llama.cpp"
 if [ ! -x "$OPT/llama.cpp/build/bin/llama-server" ]; then
   if [ ! -d "$OPT/llama.cpp/.git" ]; then
     say "cloning llama.cpp $LLAMA_TAG"

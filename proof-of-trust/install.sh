@@ -21,6 +21,12 @@ LLAMA_TAG="${LLAMA_TAG:-b12900}"
 OPT=/opt/proof-of-trust
 
 die() { echo "ERROR: $*" >&2; exit 1; }
+die_journal() { # unit, message -- fail loudly WITH the evidence
+  echo "ERROR: $2" >&2
+  echo "--- journalctl -u $1 -n 30 ---" >&2
+  sudo journalctl -u "$1" -n 30 --no-pager >&2 || true
+  exit 1
+}
 say() { echo "==> $*"; }
 
 [ "$(uname -m)" = "aarch64" ] || die "expected aarch64, got $(uname -m)"
@@ -124,6 +130,8 @@ sudo tee /etc/systemd/system/pot-terminal.service >/dev/null <<EOF
 [Unit]
 Description=Proof-of-trust OPEN web terminal (ttyd as guest, localhost only)
 After=network.target pot-web.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
 
 [Service]
 User=guest
@@ -133,7 +141,7 @@ Environment=POT_SESSION_TIMEOUT=600
 Environment=POT_IDLE_TIMEOUT=180
 ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 4 /usr/bin/python3 $OPT/pot-shell.py
 Restart=on-failure
-RestartSec=3
+RestartSec=10
 # Sandbox: guest plays in a small room. No sudo (not in the group),
 # no Jeremiah home / chain state / /etc secrets, ephemeral home,
 # no outbound network, hard resource ceilings.
@@ -143,7 +151,10 @@ ProtectSystem=strict
 ProtectHome=tmpfs
 BindPaths=/home/guest
 TemporaryFileSystem=/home/guest:size=256M,mode=1777
-InaccessiblePaths=/home/jeremiah /var/lib/proof-of-trust /etc/proof-of-trust
+# '-' = tolerate missing path (ProtectHome=tmpfs already hides
+# the real /home; /home/jeremiah does not exist in the namespace
+# and a bare entry fails the unit with 226/NAMESPACE).
+InaccessiblePaths=-/home/jeremiah -/var/lib/proof-of-trust -/etc/proof-of-trust
 ReadWritePaths=/home/guest -/run/proof-of-trust
 IPAddressAllow=localhost
 IPAddressDeny=any
@@ -183,13 +194,13 @@ sudo systemctl restart pot-web.service pot-terminal.service pot-llama.service
 say "verifying"
 for i in $(seq 1 30); do
   curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && break
-  [ "$i" = 30 ] && die "llama-server did not come up; check: journalctl -u pot-llama -n 50"
+  [ "$i" = 30 ] && die_journal pot-llama "llama-server did not come up"
   sleep 2
 done
 curl -fsS http://127.0.0.1:7681/ >/dev/null \
-  || die "ttyd not answering on 127.0.0.1:7681; check: journalctl -u pot-terminal -n 50"
+  || die_journal pot-terminal "ttyd not answering on 127.0.0.1:7681"
 curl -fsS http://127.0.0.1/chain-head >/dev/null \
-  || die "pot-web not answering; check: journalctl -u pot-web -n 50"
+  || die_journal pot-web "pot-web not answering"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/terminal)
 [ "$code" = 200 ] || die "expected open 200 on /terminal, got $code"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/v1/models)

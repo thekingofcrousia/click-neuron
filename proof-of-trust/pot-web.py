@@ -159,12 +159,25 @@ class Handler(BaseHTTPRequestHandler):
                 break
             buf += chunk
         head, _, rest = buf.partition(b"\r\n\r\n")
-        out = head + b"\r\n"
+        # Strip upstream CORS + hop-by-hop headers: llama-server sends an
+        # empty Access-Control-Allow-Origin, and forwarding it alongside
+        # ours gives a duplicate ACAO header, which Safari rejects.
+        lines = head.split(b"\r\n")
+        kept = [lines[0]]
+        for line in lines[1:]:
+            name = line.split(b":", 1)[0].strip().lower()
+            if name.startswith(b"access-control-"):
+                continue
+            if name in (b"connection", b"keep-alive", b"proxy-connection"):
+                continue
+            kept.append(line)
+        out = b"\r\n".join(kept) + b"\r\n"
         if cors:
             out += (b"Access-Control-Allow-Origin: *\r\n"
+                    b"Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"
                     b"Access-Control-Allow-Headers: "
                     b"Authorization, Content-Type\r\n")
-        out += b"\r\n" + rest
+        out += b"Connection: close\r\n\r\n" + rest
         try:
             self.wfile.write(out)
             while True:

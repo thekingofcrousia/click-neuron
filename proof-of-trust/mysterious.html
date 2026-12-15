@@ -72,16 +72,60 @@
     }
     return out;
   }
+  /* The gate, honestly. A flat 50% per-token bar silenced the page:
+     after a complete sentence the seam itself is uncertain (live
+     test: " " 39%, "\n\n" 20%, "What" 8% — then the sentence it was
+     starting was confident). Uncertainty at a seam is not ignorance
+     about content, so:
+       - Whitespace-only tokens are seam, not content: exempt from
+         the gate, but only emitted if content actually follows
+         (silence stays silent — no stray newlines), and a run of
+         blank lines is capped at one paragraph break.
+       - Starting requires evidence: the average confidence of the
+         first 5 content tokens must clear 25%. One uncertain first
+         word can be carried by a sentence the model clearly knows.
+       - Continuing requires not being lost: after that window, a
+         content token under 10% stops the writing before it.
+       - A token under 2% is never emitted, window or not: that is
+         a sampling freak, not a thought.
+     Hysteresis, like a person: harder to start speaking than to
+     finish a sentence, and silence when it truly doesn't know. */
+  var GATE = { window: 5, startAvg: 0.25, floor: 0.10, hardFloor: 0.02 };
+  function tokenProb(t){
+    if (typeof t.logprob === 'number') return Math.exp(t.logprob);
+    if (typeof t.prob === 'number' && t.prob > 0) return t.prob;
+    return null;
+  }
   function gatedContinuation(j, text){
     if (!j) return '';
     var toks = j.completion_probabilities || j.probs, out = '';
     if (toks && toks.length) {
+      // Evidence to start: average of first GATE.window content tokens.
+      var first = [];
+      for (var k = 0; k < toks.length && first.length < GATE.window; k++) {
+        var kt = toks[k].token || toks[k].content || '';
+        if (/^\s+$/.test(kt)) continue;
+        var kp = tokenProb(toks[k]);
+        if (kp === null) break;
+        first.push(kp);
+      }
+      var avg = first.length
+        ? first.reduce(function(a,b){return a+b;}, 0) / first.length : 0;
+      if (!first.length || avg < GATE.startAvg) return ''; // no evidence
+      var pendingWs = '', contentSeen = 0;
       for (var i = 0; i < toks.length; i++) {
-        var lp = (typeof toks[i].logprob === 'number') ? toks[i].logprob
-               : (typeof toks[i].prob === 'number' && toks[i].prob > 0)
-                 ? Math.log(toks[i].prob) : null;
-        if (lp === null || Math.exp(lp) < 0.5) break; // doesn't know: stop
-        out += toks[i].token || toks[i].content || '';
+        var tok = toks[i].token || toks[i].content || '';
+        if (/^\s+$/.test(tok)) { pendingWs += tok; continue; }
+        var p = tokenProb(toks[i]);
+        if (p === null || p < GATE.hardFloor) break;
+        if (contentSeen >= GATE.window && p < GATE.floor) break;
+        // Seam whitespace rides along only now that content passed.
+        // Don't double a space the writer already left, and cap
+        // blank lines at one paragraph break.
+        var ws = pendingWs.replace(/\n{3,}/g, '\n\n');
+        if (!out && /\s$/.test(text)) ws = ws.replace(/^[ ]+/, '');
+        out += ws + tok;
+        pendingWs = ''; contentSeen++;
       }
     } else {
       out = j.content || '';
@@ -90,6 +134,15 @@
     // is a document, not a chat — cut there.
     var cut = out.search(/<\|[^|]*\|>/);
     if (cut >= 0) out = out.slice(0, cut);
+    // Assistant-voice drift ("I'm a language model", "How can I
+    // help") is the chat costume showing through raw completion.
+    // Options weighed: chat template (parrots the writer — rejected),
+    // instruction wrapper (same), seeding the prompt with formatting
+    // (puts words in the writer's document — rejected). Chosen:
+    // stop phrases, server-side in ask() and cut here as backstop.
+    // The document ends where the assistant begins.
+    var drift = out.search(/\b(i'?m a language model|i am a language model|as an ai\b|how can i (help|assist)|i'?m here to help|what'?s on your mind|let me know if)/i);
+    if (drift >= 0) out = out.slice(0, drift).replace(/\s+$/, '');
     return stripEcho(out, text);
   }
 
@@ -103,9 +156,18 @@
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({
         prompt: text.slice(-1200),
-        n_predict: 80, n_probs: 3, temperature: 0.7,
+        // Temperature 0.5, not 0.7: the gate reads pre-sampling
+        // confidence, and hotter sampling keeps picking tokens the
+        // model itself doesn't believe — the gate then rightly
+        // silences them. Cooler sampling lets confident writing
+        // through while the gate still stops real ignorance.
+        n_predict: 80, n_probs: 3, temperature: 0.5,
         post_sampling_probs: false, cache_prompt: true,
-        stop: ['<|im_end|>', '<|endoftext|>']})
+        stop: ['<|im_end|>', '<|endoftext|>',
+               "I'm a language model", 'I am a language model',
+               'As an AI', 'How can I help', 'How can I assist',
+               "I'm here to help", "What's on your mind",
+               'Let me know if']})
     }).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(j){
         fetching = false;

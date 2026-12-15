@@ -85,12 +85,23 @@ class Handler(BaseHTTPRequestHandler):
         return pw is not None and password_ok(pw)
 
     def _reject(self, cors=False):
-        body = b"authentication required\n"
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="crousia"')
         if cors:
+            # API route: NO WWW-Authenticate. Safari turns a Basic
+            # challenge on a fetch() into an opaque TypeError, hiding
+            # the real 401 (e.g. wrong password) behind "network/CORS".
+            # A plain JSON 401 + CORS lets the page read the status.
+            body = json.dumps({
+                "error": "authentication required — the API key does "
+                         "not match the web password"}).encode() + b"\n"
             self._cors_headers()
-        self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Type", "application/json")
+        else:
+            # Terminal route: keep the challenge so browsers show
+            # their login prompt.
+            body = b"authentication required\n"
+            self.send_header("WWW-Authenticate", 'Basic realm="crousia"')
+            self.send_header("Content-Type", "text/plain")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -199,15 +210,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._proxy(TERMINAL_UPSTREAM, upstream_path + query)
 
         if path.startswith("/v1/"):
-            log.append("web", "model_request", {
-                "src": self.client_address[0], "path": path[:120]})
             if self.command == "OPTIONS":
+                log.append("web", "model_request", {
+                    "src": self.client_address[0], "path": path[:120],
+                    "method": "OPTIONS", "authorized": None,
+                    "auth": "preflight"})
                 self.send_response(204)
                 self._cors_headers()
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            if not self._authorized(allow_bearer=True):
+            auth = self.headers.get("Authorization", "")
+            scheme = ("bearer" if auth.startswith("Bearer ")
+                      else "basic" if auth.startswith("Basic ")
+                      else "none")
+            authorized = self._authorized(allow_bearer=True)
+            # Auth result in the chain (never the password itself) so
+            # a failing teacher is one `tail chain.jsonl` to diagnose.
+            log.append("web", "model_request", {
+                "src": self.client_address[0], "path": path[:120],
+                "method": self.command, "authorized": authorized,
+                "auth": scheme})
+            if not authorized:
                 return self._reject(cors=True)
             return self._proxy(MODEL_UPSTREAM, self.path, cors=True)
 

@@ -36,4 +36,9 @@ t('no logprobs honest',parseCompletion({choices:[{message:{content:'hi'}}]}).has
 t('gate stops below threshold',gateTokens([{text:'ok',prob:.9},{text:'no',prob:.1}],.5).chars.length===2);
 t('no Math.random in file',!html.includes('Math.random'));
 t('no auto-refetch on spent',!html.includes('continuation delivered — your pause will ask for more'));
+// fetch error naming: HTTP vs parse vs network are distinct
+t('401 named with key hint',describeFetchError({status:401,body:'{"error":"authentication required"}'},'https://crousia.com/v1/chat/completions').includes('HTTP 401')&&describeFetchError({status:401},'x').includes('API key does not match'));
+t('parse failure named',describeFetchError({kind:'parse',status:200,body:'<html>'},'https://x/v1').includes('not JSON'));
+t('network failure names endpoint',describeFetchError({kind:'network',message:'Load failed'},'https://crousia.com/v1/chat/completions').includes('no answer from https://crousia.com/v1/chat/completions'));
+t('no logprobs retry on 401',html.includes('err.status === 400 || err.status === 422'));
 console.log(pass+'/'+(pass+fail)+' pass'); process.exit(fail?1:0);

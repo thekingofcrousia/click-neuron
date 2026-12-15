@@ -535,6 +535,30 @@
         return { mode:"waiting", title:"PAUSED — TEACHER MAY SPEAK",
           detail:"your pause is the invitation" };
       }
+      /* Name a fetch failure precisely — HTTP status, unparseable
+         body, and dead connection are different problems with
+         different fixes; never bucket them as one "network/CORS". */
+      function describeFetchError(err, endpoint) {
+        if (err && err.kind === "parse") {
+          return "HTTP " + err.status + " but the body was not JSON — " +
+            "endpoint " + endpoint + " answered with: " +
+            String(err.body || "").slice(0, 120);
+        }
+        if (err && err.status) {
+          var hint = err.status === 401 || err.status === 403
+            ? " — the API key does not match; retype it exactly"
+            : err.status === 404
+            ? " — check the endpoint URL"
+            : err.status === 429
+            ? " — rate limited; wait and pause again" : "";
+          return "HTTP " + err.status + hint +
+            (err.body ? " — " + String(err.body).slice(0, 160) : "");
+        }
+        return "no answer from " + endpoint + " (" +
+          ((err && err.message) || "network error") +
+          ") — the request never completed: wrong endpoint, CORS " +
+          "block, or the server is down. Nothing was faked.";
+      }
       /* ================= /CORE ================= */
 
       /* ================= UI + API ================= */
@@ -809,8 +833,10 @@
           acceptResponse(res, context);
         }).catch(function (err) {
           if (seq !== state.fetchSeq) return;
-          /* Provider rejected logprobs: retry once without, honestly. */
-          if (wantLogprobs && err && err.status >= 400 && err.status < 500) {
+          /* Provider rejected logprobs: retry once without, honestly.
+             Only 400/422 can mean that — 401/403/404/429 are auth,
+             endpoint, or quota, and retrying just masks them. */
+          if (wantLogprobs && err && (err.status === 400 || err.status === 422)) {
             requestOnce(false, context).then(function (res) {
               if (seq !== state.fetchSeq) return;
               state.fetching = false;
@@ -826,13 +852,7 @@
       function fetchFailed(seq, err) {
         if (seq !== state.fetchSeq) return;
         state.fetching = false;
-        var msg;
-        if (err && err.status) {
-          msg = "HTTP " + err.status + (err.body ? " — " + String(err.body).slice(0, 160) : "");
-        } else {
-          msg = "network/CORS failure — the provider may block browser calls, " +
-                "or the endpoint is wrong. Nothing was faked; no suggestion exists.";
-        }
+        var msg = describeFetchError(err, settings.endpoint);
         state.lastError = msg; state.errorMsg = msg;
         setHandoff("error", "TEACHER UNREACHABLE", msg);
         renderBuffer(); renderStats();
@@ -849,15 +869,22 @@
           max_tokens: 220
         };
         if (withLogprobs) { body.logprobs = true; body.top_logprobs = 5; }
-        return fetch(settings.endpoint, {
+        return fetch(settings.endpoint.trim(), {
           method: "POST",
           headers: { "Content-Type": "application/json",
-                     "Authorization": "Bearer " + settings.apiKey },
+                     "Authorization": "Bearer " + settings.apiKey.trim() },
           body: JSON.stringify(body)
+        }).catch(function (e) {
+          e.kind = "network"; throw e;
         }).then(function (r) {
           return r.text().then(function (txt) {
             if (!r.ok) { var e = new Error("http"); e.status = r.status; e.body = txt; throw e; }
-            return JSON.parse(txt);
+            try { return JSON.parse(txt); }
+            catch (pe) {
+              var e2 = new Error("parse");
+              e2.kind = "parse"; e2.status = r.status; e2.body = txt;
+              throw e2;
+            }
           });
         });
       }

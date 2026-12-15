@@ -377,19 +377,46 @@ def record_socket_server():
     Jeremiah, read state, or write the chain file directly."""
     import socket as _s
     path = Path(RECORD_SOCKET)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        path.unlink()
-    except FileNotFoundError:
-        pass
-    srv = _s.socket(_s.AF_UNIX, _s.SOCK_STREAM)
-    srv.bind(str(path))
-    os.chmod(path, 0o666)  # any local user may *tell* the chain
-    srv.listen(16)
+    # Non-fatal but LOUD, and self-healing: if the runtime dir is
+    # missing/unwritable (unit without RuntimeDirectory=), say so on
+    # stderr and keep retrying — the page/model stay up, and the
+    # socket comes alive by itself once the unit is fixed, no
+    # restart of anything else needed. Recording must never die
+    # silently in a thread again.
+    delay = 1
     while True:
-        conn, _ = srv.accept()
-        threading.Thread(target=_record_conn, args=(conn,),
-                         daemon=True).start()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+            srv = _s.socket(_s.AF_UNIX, _s.SOCK_STREAM)
+            srv.bind(str(path))
+            # Any local user may *tell* the chain; what they may say
+            # is whitelisted and peer-checked in _record_conn
+            # (SO_PEERCRED: self_update is root/jeremiah only, guest
+            # kinds are forced to user="guest").
+            os.chmod(path, 0o666)
+            srv.listen(16)
+            print(f"pot-web: record socket listening at {path}",
+                  file=sys.stderr, flush=True)
+            delay = 1
+            while True:
+                conn, _ = srv.accept()
+                threading.Thread(target=_record_conn, args=(conn,),
+                                 daemon=True).start()
+        except Exception as e:
+            print(f"pot-web: RECORD SOCKET DOWN ({e!r}); guest "
+                  f"recording paused, retrying in {delay}s — check "
+                  f"RuntimeDirectory=proof-of-trust in pot-web.service",
+                  file=sys.stderr, flush=True)
+            try:
+                srv.close()
+            except Exception:
+                pass
+            time.sleep(delay)
+            delay = min(delay * 2, 60)
 
 
 def _peer_uid(conn):

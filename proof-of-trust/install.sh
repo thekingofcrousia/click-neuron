@@ -147,6 +147,41 @@ write_unit() {
   fi
   rm -f "$tmp"
 }
+# pot-web's unit MUST be written here, not inherited from the stage-1
+# image: the image unit had no RuntimeDirectory, so unprivileged
+# pot-web (User=jeremiah) could not mkdir /run/proof-of-trust and the
+# record socket died in a thread — guest recording silently off.
+# RuntimeDirectory makes systemd create /run/proof-of-trust owned by
+# jeremiah before start; mode 0755 lets guest traverse to the socket
+# (socket itself 0666; SO_PEERCRED + kind whitelist in pot-web decide
+# what a peer may say — guest cannot forge self_update or Jeremiah).
+# RuntimeDirectoryPreserve=yes keeps the same directory inode across
+# pot-web restarts, so the terminal's mount namespace (which binds
+# /run/proof-of-trust) stays valid and guest recording survives
+# file-only self-updates that restart pot-web alone.
+write_unit pot-web.service CHANGED_WEB <<EOF
+[Unit]
+Description=Proof-of-Trust web + auth recorder (mysterious page, chain head)
+After=network-online.target ssh.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 $OPT/pot-web.py
+Restart=always
+RestartSec=3
+User=jeremiah
+SupplementaryGroups=systemd-journal
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+RuntimeDirectory=proof-of-trust
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+# Runs as jeremiah, not root: capability only to bind :80, journal
+# group only to read sshd auth lines. It records; it does not act.
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 write_unit pot-terminal.service CHANGED_TERM <<EOF
 [Unit]
 Description=Proof-of-trust OPEN web terminal (ttyd as guest, localhost only)
@@ -234,7 +269,12 @@ WantedBy=timers.target
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl enable pot-terminal.service pot-llama.service
+sudo systemctl enable pot-web.service pot-terminal.service pot-llama.service
+# If pot-web changed, its runtime dir may be newly created; restart
+# the terminal too so its sandbox namespace binds the real
+# /run/proof-of-trust (a namespace started before the dir existed
+# cannot see the record socket, and guest recording would stay off).
+[ "$CHANGED_WEB" = 1 ] && CHANGED_TERM=1
 sudo systemctl enable --now pot-update.timer
 # Restart only what changed (or what is not running). The model in
 # particular is left alone unless its unit changed.
@@ -274,6 +314,16 @@ code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/v1/models)
 [ "$code" = 200 ] || die "expected open 200 on /v1/models, got $code"
 curl -fsS http://127.0.0.1/chain-info >/dev/null \
   || die "/chain-info not answering"
+# record socket really up and guest-reachable (this is what silently
+# died when the unit lacked RuntimeDirectory=):
+for i in $(seq 1 15); do
+  [ -S /run/proof-of-trust/record.sock ] && break
+  [ "$i" = 15 ] && die_journal pot-web \
+    "record socket /run/proof-of-trust/record.sock never appeared"
+  sleep 1
+done
+sudo -u guest test -w /run/proof-of-trust/record.sock \
+  || die "guest cannot write record socket — guest recording would be off"
 # guest really cannot read the walls:
 if sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl; then
   die "guest can read chain state — sandbox wall failed"

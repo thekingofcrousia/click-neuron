@@ -140,8 +140,10 @@
         provider exposes logprobs, honestly ungated where it doesn't. The wall of text,
         dissolved into a drip timed to your hands — in the language of history, of
         timelessness. Machine characters are provisional: type the same one and it merges
-        into yours; backspace over it and that's a rejection, learned from; it is never
-        trained on as if it were yours. Siblings: <a href="index.html">Click Neuron</a> ·
+        into yours; backspace over it and that's a rejection — the teacher then holds
+        until you have written 40 new characters of your own (or press Ask teacher now).
+        One continuation per invitation: a finished continuation never invites the next;
+        only your new words do. It is never trained on as if it were yours. Siblings: <a href="index.html">Click Neuron</a> ·
         <a href="sequence.html">Sequence Neuron</a>.</span>
       </p>
 
@@ -459,6 +461,80 @@
         });
         return d;
       };
+      /* The invitation gate. One continuation per pause invitation:
+         a delivered continuation never invites the next one — only
+         the writer's own new words do. After a rejection, the hold
+         is stronger: REJECTION_NEW_CHARS of new user-authored text
+         must arrive before the teacher may be asked again (the
+         Ask button is an explicit override, counted as invitation).
+         Machine characters never count toward either. */
+      var REJECTION_NEW_CHARS = 40;
+      function TeacherGate() {
+        this.hold = false;              // rejection hold active
+        this.newSinceRejection = 0;     // user chars since rejection
+        this.invitation = true;         // a fetch is currently invited
+        this.delivered = 0;             // continuations delivered
+      }
+      TeacherGate.prototype.userWrote = function (n) {
+        if (n > 0) this.invitation = true;
+        if (this.hold) {
+          this.newSinceRejection += n;
+          if (this.newSinceRejection >= REJECTION_NEW_CHARS) {
+            this.hold = false; this.newSinceRejection = 0;
+            return "hold-lifted";
+          }
+        }
+        return null;
+      };
+      TeacherGate.prototype.rejected = function () {
+        this.hold = true; this.newSinceRejection = 0; this.invitation = false;
+      };
+      TeacherGate.prototype.explicitAsk = function () {
+        this.hold = false; this.newSinceRejection = 0; this.invitation = true;
+      };
+      TeacherGate.prototype.continuationDelivered = function () {
+        this.delivered++; this.invitation = false; // wait for the writer
+      };
+      TeacherGate.prototype.canFetch = function (force) {
+        if (this.hold && !force) return { ok: false, reason: "rejection-hold",
+          need: REJECTION_NEW_CHARS - this.newSinceRejection };
+        if (!this.invitation && !force) return { ok: false, reason: "no-invitation" };
+        return { ok: true };
+      };
+
+      /* Truthful state, derived — never remembered. Given the facts,
+         say who is writing, why the teacher is silent, and what
+         invitation it waits for. Focus loss changes nothing about
+         pause detection; it only holds the drip. */
+      function deriveState(f) {
+        if (!f.teacherOn) return { mode:"waiting", title:"TEACHER OFF",
+          detail:"your tempo is still learned; nothing is fetched or inserted" };
+        if (f.fetching) return { mode:"fetching", title:"ASKING THE TEACHER",
+          detail:"waiting for the continuation to arrive" };
+        if (f.dripping) return { mode:"inserting", title:"TEACHER IS WRITING",
+          detail:"at your pace · type or backspace to take the pen back" };
+        if (f.hold) return { mode:"waiting", title:"REJECTED — HOLDING",
+          detail:"you rejected that continuation · write " + f.holdNeed +
+                 " more characters of your own, or press Ask teacher now" };
+        if (f.bufferHeld && !f.focused) return { mode:"waiting",
+          title:"PAUSED — KEYBOARD NOT CONNECTED",
+          detail:"continuation held · click the box and pause, and it resumes" };
+        if (f.bufferHeld) return { mode:"waiting", title:"CONTINUATION HELD",
+          detail:"released into your pause at your pace" };
+        if (f.error) return { mode:"error", title:"TEACHER UNREACHABLE",
+          detail:f.error };
+        if (!f.hasKey) return { mode:"waiting", title:"NO TEACHER YET",
+          detail:"add your free AI Studio key — your tempo is learned either way" };
+        if (f.docShort) return { mode:"waiting", title:"WRITE A LITTLE FIRST",
+          detail:"the teacher continues a document, not a blank — a line or so is enough" };
+        if (f.silenceMs !== null && f.silenceMs < f.pauseNeededMs)
+          return { mode:"waiting", title:"YOU ARE WRITING",
+            detail:"teacher hands off · your pause is the invitation" };
+        if (!f.invitation) return { mode:"waiting", title:"WAITING FOR YOU",
+          detail:"one continuation per invitation · write something, then pause" };
+        return { mode:"waiting", title:"PAUSED — TEACHER MAY SPEAK",
+          detail:"your pause is the invitation" };
+      }
       /* ================= /CORE ================= */
 
       /* ================= UI + API ================= */
@@ -531,7 +607,8 @@
         fetching: false, fetchSeq: 0, requests: 0, lastLatency: null,
         lastError: "none", gateKnown: null, logprobsRejected: false, // null unknown, true gated, false no gate
         accepted: 0, merged: 0, rejected: 0,
-        dripTimer: null, suppressedUntilKey: false, lastMachineAt: 0
+        dripTimer: null, gate: new TeacherGate(), lastMachineAt: 0,
+        focused: false, errorMsg: null
       };
 
       function saveSettings() { try { localStorage.setItem(LS.settings, JSON.stringify(settings)); } catch (e) {} }
@@ -679,12 +756,13 @@
         }
         var b = state.buffer;
         if (b.pos >= b.chars.length) {
-          setHandoff("waiting", "BUFFER SPENT",
-            b.stoppedAt >= 0 ? "gated token held back — write past it or lower the threshold" :
-            "continuation delivered — your pause will ask for more");
-          maybeFetch();
+          /* One continuation per invitation. Spent means wait for
+             the writer — never fetch the next one uninvited. */
+          state.buffer = null;
+          refreshState(); renderBuffer();
           return;
         }
+        if (!state.focused) { refreshState(); return; } // held, not lost
         var c = b.chars[b.pos++];
         doc.appendMachine(c.ch);
         state.lastMachineAt = performance.now();
@@ -692,8 +770,9 @@
           (c.prob !== null ? "token confidence " + Math.round(c.prob * 100) + "% · " :
            "no confidence gate · ") + "at your pace · type to take the pen back");
         renderDoc(); renderBuffer(); saveDoc();
-        if (b.pos >= b.chars.length) { scheduleDrip(false); maybeFetch(); }
-        else scheduleDrip(false);
+        if (b.pos >= b.chars.length) {
+          state.buffer = null; refreshState(); renderBuffer();
+        } else scheduleDrip(false);
       }
 
       /* ---------- fetching the continuation ---------- */
@@ -702,19 +781,14 @@
         return t.length > 4000 ? t.slice(-4000) : t;
       }
       function maybeFetch(force) {
-        if (!settings.teacherOn || state.fetching) return;
+        if (!settings.teacherOn || state.fetching) { refreshState(); return; }
         if (state.buffer && state.buffer.pos < state.buffer.chars.length) return;
         if (!settings.apiKey || !settings.endpoint || !settings.model) {
-          setHandoff("waiting", "NO TEACHER YET",
-            "add your free AI Studio key — your tempo is learned either way");
-          return;
+          refreshState(); return;
         }
-        if (!force && doc.text().trim().length < 12) {
-          setHandoff("waiting", "WRITE A LITTLE FIRST",
-            "the teacher continues a document, not a blank — a line or so is enough");
-          return;
-        }
-        if (!force && state.suppressedUntilKey) return;
+        if (!force && doc.text().trim().length < 12) { refreshState(); return; }
+        var verdict = state.gate.canFetch(!!force);
+        if (!verdict.ok) { refreshState(); return; }
         fetchContinuation();
       }
       function fetchContinuation() {
@@ -731,7 +805,7 @@
           state.fetching = false;
           state.requests++;
           state.lastLatency = performance.now() - started;
-          state.lastError = "none";
+          state.lastError = "none"; state.errorMsg = null;
           acceptResponse(res, context);
         }).catch(function (err) {
           if (seq !== state.fetchSeq) return;
@@ -759,7 +833,7 @@
           msg = "network/CORS failure — the provider may block browser calls, " +
                 "or the endpoint is wrong. Nothing was faked; no suggestion exists.";
         }
-        state.lastError = msg;
+        state.lastError = msg; state.errorMsg = msg;
         setHandoff("error", "TEACHER UNREACHABLE", msg);
         renderBuffer(); renderStats();
       }
@@ -828,6 +902,8 @@
             if (suffix) tokens.push({ text: suffix, prob: null });
           }
         }
+        if (state.gate.hold) { refreshState(); renderAll(); return; }
+        state.gate.continuationDelivered();
         var gated = gateTokens(tokens, settings.threshold);
         state.gateKnown = parsed.hasLogprobs;
         state.buffer = { chars: gated.chars, pos: 0, gated: gated.gated,
@@ -855,7 +931,6 @@
       function onUserChar(ch) {
         var now = performance.now();
         stopDrip();
-        state.suppressedUntilKey = false;
         var prev = doc.lastChar();
         /* Merge: you typed exactly what the teacher had provisionally
            written, and the buffer's next char agrees it was coming. */
@@ -885,6 +960,7 @@
             }
           }
         }
+        if (!merged) state.gate.userWrote(1);
         if (state.lastUserKeyAt && state.lastUserChar) {
           tempo.observe(state.lastUserChar, ch, now - state.lastUserKeyAt);
         }
@@ -892,9 +968,7 @@
         state.lastUserChar = ch;
         noteSentenceSpacing();
         saveTempo(); saveDoc();
-        setHandoff("waiting", merged ? "MERGED — YOURS NOW" : "YOU ARE WRITING",
-          "teacher hands off · your pause is the invitation");
-        renderAll();
+        renderAll(); refreshState();
         /* Fetch ahead during the pause so the drip can start on time,
            but only release into a real pause (scheduleDrip enforces). */
         clearTimeout(onUserChar._t);
@@ -913,15 +987,14 @@
              continuation and do not re-ask until you write again. */
           state.buffer = null;
           state.fetchSeq++;
-          state.suppressedUntilKey = true;
-          setHandoff("waiting", "REJECTED — LEARNED",
-            "that continuation is discarded; the teacher waits for your next words");
+          state.gate.rejected();
+          clearTimeout(onUserChar._t);
         } else {
           if (state.buffer) { state.buffer = null; state.fetchSeq++; }
           setHandoff("waiting", "YOU ARE EDITING", "buffer discarded — it no longer joins");
         }
         state.lastUserKeyAt = performance.now();
-        saveDoc(); renderAll();
+        saveDoc(); renderAll(); refreshState();
       }
 
       var typeEl = $("type");
@@ -939,27 +1012,60 @@
         stopDrip();
         if (state.buffer) { state.buffer = null; state.fetchSeq++; }
         for (var i = 0; i < text.length; i++) doc.appendUser(text[i]);
+        state.gate.userWrote(text.length);
         state.lastUserKeyAt = performance.now();
         state.lastUserChar = text[text.length - 1];
         saveDoc(); renderAll();
       });
       typeEl.addEventListener("focus", function () {
+        state.focused = true;
         $("focusNote").textContent = "keyboard connected — write, then pause";
         $("focusNote").classList.add("on");
+        refreshState();
+        if (state.buffer && state.buffer.pos < state.buffer.chars.length)
+          scheduleDrip(true);
+        else if (state.lastUserKeyAt &&
+                 performance.now() - state.lastUserKeyAt >
+                   tempo.pauseNeeded(settings.caution, 0)) maybeFetch();
       });
       typeEl.addEventListener("blur", function () {
+        state.focused = false;
+        stopDrip(); // held, not lost; pause detection keeps running
         $("focusNote").textContent = "keyboard not connected — click the box";
         $("focusNote").classList.remove("on");
+        refreshState();
       });
 
-      /* Pause monitor ticker */
+      function refreshState() {
+        var silence = state.lastUserKeyAt ?
+          performance.now() - state.lastUserKeyAt : null;
+        var d = deriveState({
+          teacherOn: settings.teacherOn, fetching: state.fetching,
+          dripping: !!state.dripTimer && !!state.buffer,
+          hold: state.gate.hold,
+          holdNeed: REJECTION_NEW_CHARS - state.gate.newSinceRejection,
+          bufferHeld: !!state.buffer &&
+            state.buffer.pos < state.buffer.chars.length,
+          focused: state.focused, error: state.errorMsg,
+          hasKey: !!settings.apiKey,
+          docShort: doc.text().trim().length < 12,
+          silenceMs: silence,
+          pauseNeededMs: tempo.pauseNeeded(settings.caution, silence || 0),
+          invitation: state.gate.invitation
+        });
+        setHandoff(d.mode, d.title, d.detail);
+      }
+      /* Pause monitor ticker: state is derived from facts, so focus
+         loss or a long silence can never leave a lying label. */
       setInterval(function () {
-        if (!state.lastUserKeyAt) return;
-        var silence = performance.now() - state.lastUserKeyAt;
-        $("pmSince").textContent = silence < 1000 ? Math.round(silence) + " ms" :
-          (silence / 1000).toFixed(1) + " s";
-        $("pmNeed").textContent =
-          Math.round(tempo.pauseNeeded(settings.caution, silence)) + " ms";
+        if (state.lastUserKeyAt) {
+          var silence = performance.now() - state.lastUserKeyAt;
+          $("pmSince").textContent = silence < 1000 ? Math.round(silence) + " ms" :
+            (silence / 1000).toFixed(1) + " s";
+          $("pmNeed").textContent =
+            Math.round(tempo.pauseNeeded(settings.caution, silence)) + " ms";
+        }
+        if (!state.fetching && !state.dripTimer) refreshState();
       }, 120);
 
       /* ---------- settings wiring ---------- */
@@ -1018,14 +1124,14 @@
         saveSettings(); syncSettingsUI();
       });
       $("fetchNow").addEventListener("click", function () {
-        state.suppressedUntilKey = false;
+        state.gate.explicitAsk(); state.errorMsg = null;
         if (state.buffer && state.buffer.pos < state.buffer.chars.length) scheduleDrip(true);
         else maybeFetch(true);
+        refreshState();
       });
       $("clearBuffer").addEventListener("click", function () {
         stopDrip(); state.buffer = null; state.fetchSeq++; state.fetching = false;
-        setHandoff("waiting", "BUFFER DISCARDED", "your next pause may ask again");
-        renderAll();
+        renderAll(); refreshState();
       });
       $("copyDoc").addEventListener("click", function () {
         var t = doc.text();

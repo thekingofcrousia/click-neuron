@@ -694,6 +694,10 @@
         <p><b>Confidence fusion &amp; present-moment grounding.</b> Instead of washing out agreement with a flat average, active layers combine via novelty-safe, confidence-gated log-linear consensus: when Layer 0, 1, 2, and 3 agree, confidence locks in sharply and drives auto-insertion at your exact learned digraph rhythm. When Layer 0 encounters an unexpected keystroke, a <em>present-moment pivot</em> signal immediately damps stale upper-layer priors so the machine turns with your attention instead of fighting you.</p>
         <p><b>Capacity, honestly.</b> This expansion (L0 256 · L1 128 + 32-dim embeddings · L2 128 · L3 64-dim) gives composition somewhere to live, but capacity without your data only memorizes harder, and data without capacity hits a ceiling — they must grow together. Growth thresholds: at ~10k lifetime words this size is well-fed; past ~50k words, widen L1/embeddings again; past ~200k, widen L0/L2 and lengthen replay. Novel sentences come from varied repetition — same bones, different flesh — not from unit count alone. Weights persist in IndexedDB on this device only; wipe clears both stores. No random distribution anywhere: initialization is deterministic structured patterns, output heads start at zero, and insertion requires evidence from your keys in context, not confidence alone — in untrained territory it says it doesn't know yet and stays silent. Nothing is masked.</p>
       </section>
+          <p style="font-size:12.5px;color:var(--faint)">Next rung:
+        <a href="teacher.html" style="color:var(--blue)"><strong>Teacher</strong></a> —
+        a higher-IQ model proposes; your tempo meters it into your pause.
+        The <em>we</em> document.</p>
     </main>
 
     <script>

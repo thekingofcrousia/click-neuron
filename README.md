@@ -73,3 +73,44 @@ the recent minute every 2.5 s) and feeds its expectation back down
 as a confidence-gated prior — quiet when unsure, stronger as its
 confidence earns it. Only surprise travels up; confidence earns its
 voice downward. An hour layer is the next rung.
+
+## Teacher (`teacher.html`)
+
+The third rung: train yourself to write with a higher-IQ model, at
+your own tempo.
+
+You type. The page learns your cadence — per-digraph intervals,
+pauses as data, confidence in the tempo decaying in silence. In a
+real pause, and only in a pause, a large API model's continuation
+drips in character by character at your learned pace. The wall of
+text, dissolved into a drip timed to your hands: a "we" document,
+in phase with yourself, in the language of history/timelessness.
+
+Machine characters are provisional. Type the same character and it
+merges into yours, confirmed, never doubled. Backspace over it and
+that is a rejection — the rest of that continuation is discarded and
+the teacher waits for your next words. Machine text is never trained
+on as if it were yours; only your fingers teach the tempo. The
+sentence double-space trait is learned from your keys and preserved
+in the teacher's text.
+
+Provider-agnostic, OpenAI-compatible: endpoint + model + your API
+key, with presets. Default is Gemini on the AI Studio free tier —
+the chosen arrangement, stated plainly in the page: on the free
+tier Google may use prompts and responses to improve its products,
+with human review. The teacher learns you, and so does Google.
+Groq (free, big fast models) and OpenRouter (`:free` models) are
+alternatives. Your key lives only in your browser's localStorage —
+never in this repo, never sent anywhere except the provider you
+chose. The system prompt is visible and editable in the page;
+exactly what is sent is exactly what you see.
+
+Confidence, honestly: where the provider returns logprobs,
+insertion is gated per token above a threshold (default 50%) — a
+token below threshold stops the drip before that token. Groq
+returns no logprobs, and Google has switched logprobs off on
+current Gemini models for AI Studio keys, so with those presets
+there is NO confidence gate and the page says so instead of faking
+a number; the pause and your backspace are the gates. No random
+distribution anywhere. No statistics teacher, no baked-in bigrams —
+the model is the teacher, live.

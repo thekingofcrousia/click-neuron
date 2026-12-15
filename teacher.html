@@ -1,0 +1,1053 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="icon" href="data:," />
+    <title>Teacher — the we document</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap" rel="stylesheet" />
+    <style>
+      :root{
+        --bg:#0c0e11; --panel:#12151a; --panel2:#171b21; --line:#262c35;
+        --ink:#e8ecf1; --dim:#8b95a3; --faint:#5c6672;
+        --lime:#a6e36b; --lime-dim:#3d5a28; --amber:#f0b35e;
+        --blue:#6b9bf0; --red:#ef7d6b; --violet:#b18cff; --gold:#e8c468;
+      }
+      *{box-sizing:border-box} html,body{margin:0}
+      body{background:var(--bg);color:var(--ink);
+        font-family:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+        font-size:15px;line-height:1.5;-webkit-font-smoothing:antialiased;
+        padding-bottom:max(env(safe-area-inset-bottom,0px),0px)}
+      main{max-width:1080px;margin:0 auto;padding:18px 18px 40px}
+      a{color:var(--blue)}
+      .strip{display:flex;flex-wrap:wrap;gap:8px 26px;padding:10px 14px;
+        border:1px solid var(--line);border-radius:10px;background:var(--panel);
+        font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+      .strip b{color:var(--ink);font-weight:500}
+      .strip .live{color:var(--lime)} .strip .warn{color:var(--amber)}
+      .pulse{display:inline-block;width:7px;height:7px;border-radius:50%;
+        background:var(--lime);margin-right:7px;vertical-align:1px}
+      .pulse.idle{background:var(--faint)} .pulse.wait{background:var(--amber)}
+      .lede{margin:22px 2px 14px;font-size:17px}
+      .lede .dim{color:var(--dim);font-size:13.5px;display:block;margin-top:3px}
+      .handoff{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;
+        margin-bottom:14px;padding:12px 14px;border:1px solid var(--line);
+        border-radius:12px;background:var(--panel);transition:border-color .2s}
+      .handoff[data-state="inserting"]{border-color:var(--lime-dim)}
+      .handoff[data-state="fetching"]{border-color:#6b5327}
+      .handoff[data-state="error"]{border-color:#6e3a30}
+      .handoff-main{display:flex;align-items:center;gap:11px;flex:1 1 300px;min-width:min(100%,280px)}
+      .state-dot{width:10px;height:10px;border-radius:50%;background:var(--blue);flex:0 0 auto}
+      .handoff[data-state="inserting"] .state-dot{background:var(--lime);box-shadow:0 0 12px rgba(166,227,107,.55)}
+      .handoff[data-state="fetching"] .state-dot{background:var(--amber)}
+      .handoff[data-state="error"] .state-dot{background:var(--red)}
+      #handoffState{font-size:14px;font-weight:700;letter-spacing:.08em}
+      .handoff[data-state="inserting"] #handoffState{color:var(--lime)}
+      .handoff[data-state="fetching"] #handoffState{color:var(--amber)}
+      .handoff[data-state="error"] #handoffState{color:var(--red)}
+      #handoffDetail{font-size:11.5px;color:var(--dim);margin-top:1px;font-variant-numeric:tabular-nums}
+      .handoff-counts{display:flex;flex-wrap:wrap;gap:5px 16px;font-size:11.5px;
+        color:var(--faint);font-variant-numeric:tabular-nums}
+      .handoff-counts b{color:var(--ink);font-weight:500}
+      .handoff-counts .machine-count b{color:var(--lime)}
+      .threshold-control{font-size:12.5px;color:var(--dim);display:flex;align-items:center;gap:10px;min-height:40px}
+      .threshold-control output{color:var(--amber);min-width:38px;font-variant-numeric:tabular-nums}
+      .threshold-control input[type="range"]{width:140px;accent-color:var(--amber)}
+      .pause-monitor{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:5px 18px;
+        padding-top:10px;border-top:1px dashed var(--line);font-size:11.5px;
+        color:var(--faint);font-variant-numeric:tabular-nums}
+      .pause-monitor b{color:var(--ink);font-weight:500}
+      .pause-monitor #pmState{color:var(--amber)}
+      .grid{display:grid;grid-template-columns:1.25fr 1fr;gap:14px;align-items:start}
+      @media (max-width:760px){.grid{grid-template-columns:1fr}}
+      .card{border:1px solid var(--line);border-radius:12px;background:var(--panel);padding:14px}
+      .card h2{margin:0 0 10px;font-size:11.5px;font-weight:500;letter-spacing:.14em;
+        text-transform:uppercase;color:var(--faint)}
+      #type{width:100%;min-height:220px;max-height:420px;overflow-y:auto;
+        background:#090b0d;color:var(--ink);border:1px solid var(--line);
+        border-radius:8px;padding:13px 14px;
+        font:500 19px/1.55 "IBM Plex Mono",ui-monospace,monospace;
+        caret-color:var(--lime);outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
+      #type.empty::before{content:attr(data-placeholder);color:var(--faint);
+        font-weight:400;pointer-events:none}
+      #type .sym.machine{color:var(--lime);background:rgba(166,227,107,.11);
+        box-shadow:inset 0 -1px 0 rgba(166,227,107,.45);border-radius:2px}
+      #type .sym.machine.provisional{background:rgba(166,227,107,.05);box-shadow:none;
+        text-decoration:underline dotted rgba(166,227,107,.75);text-underline-offset:4px}
+      #type .sym.user.confirmed{background:rgba(166,227,107,.20);
+        box-shadow:inset 0 -2px 0 var(--lime);border-radius:2px}
+      #type:focus{border-color:var(--lime);box-shadow:0 0 0 1px var(--lime),0 0 22px rgba(166,227,107,.08)}
+      .focus-note{font-size:12px;color:var(--faint);margin:7px 2px 0}
+      .focus-note.on{color:var(--lime)}
+      .btn{background:var(--panel2);color:var(--dim);border:1px solid var(--line);
+        border-radius:7px;font:500 12.5px "IBM Plex Mono",monospace;
+        padding:7px 12px;cursor:pointer;min-height:2rem}
+      .btn:hover{color:var(--ink);border-color:var(--faint)}
+      .btn[aria-pressed="true"]{border-color:var(--lime-dim);color:var(--lime)}
+      .btnrow{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+      label.field{display:block;font-size:11.5px;color:var(--faint);
+        letter-spacing:.08em;text-transform:uppercase;margin:12px 0 5px}
+      label.field:first-of-type{margin-top:0}
+      input[type="text"],input[type="password"],select,textarea{
+        width:100%;background:#090b0d;color:var(--ink);border:1px solid var(--line);
+        border-radius:7px;padding:8px 10px;min-height:2rem;
+        font:400 13px "IBM Plex Mono",monospace;outline:none}
+      input:focus,select:focus,textarea:focus{border-color:var(--lime)}
+      textarea{resize:vertical;line-height:1.5}
+      .hint{font-size:11.5px;color:var(--faint);margin:5px 2px 0}
+      .hint b{color:var(--dim);font-weight:500}
+      .statgrid{display:grid;grid-template-columns:1fr auto;gap:5px 14px;
+        font-size:12.5px;color:var(--dim);font-variant-numeric:tabular-nums}
+      .statgrid b{color:var(--ink);font-weight:500;text-align:right}
+      .statgrid .warn{color:var(--amber)} .statgrid .good{color:var(--lime)}
+      .legend{font-size:11.5px;color:var(--faint);margin:10px 2px 0}
+      #bufferView{font-size:13px;color:var(--dim);background:#090b0d;
+        border:1px dashed var(--line);border-radius:8px;padding:9px 11px;
+        min-height:42px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:10px}
+      #bufferView .done{color:var(--faint);text-decoration:line-through}
+      #bufferView .next{color:var(--lime)}
+      #bufferView .gated{color:var(--red)}
+      .confbar{position:relative;height:12px;background:#090b0d;border:1px solid var(--line);
+        border-radius:6px;margin-top:8px}
+      .confbar i{display:block;height:100%;max-width:100%;background:var(--lime);
+        border-radius:6px;transition:width .15s ease-out}
+      .confbar .tick{position:absolute;top:-4px;bottom:-4px;width:2px;margin-left:-1px;
+        background:var(--amber);border-radius:2px}
+      .confbar.ungated i{background:repeating-linear-gradient(45deg,#4a3a1e 0 6px,#2c2414 6px 12px)}
+      footer{margin-top:18px;font-size:12px;color:var(--faint)}
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="strip">
+        <span><span class="pulse idle" id="pulse"></span><b>Teacher</b></span>
+        <span>provider <b id="stProvider">—</b></span>
+        <span>model <b id="stModel">—</b></span>
+        <span>confidence gate <b id="stGate">—</b></span>
+        <span>requests this session <b id="stReq">0</b></span>
+        <span>last latency <b id="stLatency">—</b></span>
+        <span>tempo evidence <b id="stEvidence">0</b></span>
+      </div>
+
+      <p class="lede">
+        Write with a higher-IQ model, at your tempo. The <em>we</em> document.
+        <span class="dim">You type. The system learns your cadence — per-digraph intervals,
+        pauses as data. In a real pause, and only in a pause, the teacher's continuation
+        drips in character by character at <em>your</em> pace, confidence-gated where the
+        provider exposes logprobs, honestly ungated where it doesn't. The wall of text,
+        dissolved into a drip timed to your hands — in the language of history, of
+        timelessness. Machine characters are provisional: type the same one and it merges
+        into yours; backspace over it and that's a rejection, learned from; it is never
+        trained on as if it were yours. Siblings: <a href="index.html">Click Neuron</a> ·
+        <a href="sequence.html">Sequence Neuron</a>.</span>
+      </p>
+
+      <section class="handoff" id="handoff" data-state="waiting" aria-label="Teacher handoff">
+        <div class="handoff-main">
+          <span class="state-dot"></span>
+          <div>
+            <div id="handoffState" aria-live="polite">WAITING FOR YOU</div>
+            <div id="handoffDetail">add an API key, then write — the teacher speaks only into your pause</div>
+          </div>
+        </div>
+        <div class="handoff-counts">
+          <span>in text: you <b id="userCount">0</b></span>
+          <span class="machine-count">machine <b id="machineCount">0</b></span>
+          <span>merged <b id="mergedCount">0</b></span>
+          <span>rejected <b id="rejectedCount">0</b></span>
+          <span>your beat <b id="paceNum">—</b></span>
+        </div>
+        <label class="threshold-control">insert above
+          <input type="range" id="threshold" min="0.50" max="0.99" step="0.01" value="0.50" />
+          <output id="thresholdOut">50%</output>
+        </label>
+        <label class="threshold-control">pause caution
+          <input type="range" id="caution" min="1.5" max="3" step="0.1" value="1.8" />
+          <output id="cautionOut">1.8×</output>
+        </label>
+        <label class="threshold-control">pace match
+          <input type="range" id="pace" min="0.8" max="1.2" step="0.01" value="1" />
+          <output id="paceOut">1.00×</output>
+        </label>
+        <button class="btn" id="autoToggle" aria-pressed="true">Teacher on</button>
+        <div class="pause-monitor">
+          <span><b>pause monitor</b></span>
+          <span>since your last key <b id="pmSince">—</b></span>
+          <span>may speak after <b id="pmNeed">—</b></span>
+          <span>buffer <b id="pmBuffer">empty</b></span>
+          <span>state <b id="pmState">waiting</b></span>
+        </div>
+      </section>
+
+      <div class="grid">
+        <section class="card">
+          <h2>The we document — white is you, green is the teacher</h2>
+          <div id="type" class="empty" contenteditable="true" role="textbox" aria-multiline="true"
+            data-placeholder="click here and write — then pause, and let the teacher continue at your pace"
+            autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"
+            aria-label="Shared writing area. Your characters are white, teacher characters are green and provisional."></div>
+          <p class="focus-note" id="focusNote">keyboard not connected — click the box</p>
+          <div id="bufferView" aria-label="Buffered teacher continuation">buffer empty — nothing fetched yet</div>
+          <div class="confbar ungated" id="confBar"><i style="width:0%"></i><span class="tick" id="confTick" style="left:50%"></span></div>
+          <p class="legend" id="confLegend">next-token confidence — no logprobs yet, so no number is shown. A faked number would be a lie.</p>
+          <div class="btnrow">
+            <button class="btn" id="fetchNow">Ask teacher now</button>
+            <button class="btn" id="clearBuffer">Discard buffer</button>
+            <button class="btn" id="copyDoc">Copy document</button>
+            <button class="btn" id="clearDoc">Clear document</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Teacher — provider &amp; key</h2>
+          <label class="field" for="preset">Preset</label>
+          <select id="preset">
+            <option value="gemini">Gemini (AI Studio free) — the chosen arrangement</option>
+            <option value="groq">Groq — free, fast, big models, NO logprobs</option>
+            <option value="openrouter">OpenRouter — :free models, logprobs sometimes</option>
+            <option value="custom">Custom OpenAI-compatible endpoint</option>
+          </select>
+          <p class="hint" id="presetHint"></p>
+          <label class="field" for="endpoint">Endpoint (chat completions URL)</label>
+          <input type="text" id="endpoint" spellcheck="false" />
+          <label class="field" for="model">Model</label>
+          <input type="text" id="model" spellcheck="false" />
+          <label class="field" for="apiKey">API key</label>
+          <input type="password" id="apiKey" autocomplete="off" placeholder="stored only in this browser" />
+          <p class="hint">Your key lives in <b>this browser's localStorage only</b> — never in the
+            repo, never sent anywhere except the provider above. Free keys: Groq and OpenRouter
+            need no card. If a provider blocks browser calls (CORS), this page will say so plainly
+            instead of pretending.</p>
+          <label class="field" for="systemPrompt">Exactly what is sent — system prompt (editable)</label>
+          <textarea id="systemPrompt" rows="6" spellcheck="false"></textarea>
+          <p class="hint">Sent with every request, followed by the tail of the document as the
+            text to continue. Nothing else is sent. No statistics teacher, no baked-in
+            bigrams — the model is the teacher, live.</p>
+        </section>
+      </div>
+
+      <div class="grid" style="margin-top:14px">
+        <section class="card">
+          <h2>Your tempo — learned from your keys only</h2>
+          <div class="statgrid">
+            <span>median interval (your beat)</span><b id="statBeat">DON'T KNOW YET</b>
+            <span>intervals measured (evidence)</span><b id="statEvidence">0</b>
+            <span>digraphs with their own pace</span><b id="statDigraphs">0</b>
+            <span>pause needed before teacher speaks</span><b id="statPause">—</b>
+            <span>sentence double-space trait</span><b id="statDouble">DON'T KNOW YET</b>
+            <span>teacher chars accepted / merged / rejected</span><b id="statFate">0 / 0 / 0</b>
+          </div>
+          <p class="legend">Pauses are data. Confidence in the tempo decays in silence:
+            the longer you rest, the less certain the machine is that your old beat is still
+            your beat, and the more cautious the first insertion. Machine characters never
+            enter this table — only your fingers teach it.</p>
+          <div class="btnrow">
+            <button class="btn" id="wipeTempo">Wipe tempo profile</button>
+          </div>
+        </section>
+        <section class="card">
+          <h2>Honest limits</h2>
+          <div class="statgrid">
+            <span>confidence gate</span><b id="statGate">—</b>
+            <span>requests this session</span><b id="statReq">0</b>
+            <span>free-tier budget (preset note)</span><b id="statBudget">—</b>
+            <span>last request latency</span><b id="statLatency">—</b>
+            <span>last error</span><b id="statError">none</b>
+          </div>
+          <p class="legend">Where the provider returns logprobs, insertion is gated per token:
+            a token below threshold stops the drip before that token — never half a token,
+            never a faked number. Where it doesn't (Groq), there is <b>no confidence gate</b>
+            and the page says so; the pause and your backspace are the only gates. No random
+            distribution anywhere in this file. Nothing is masked.</p>
+        </section>
+      </div>
+
+      <footer>
+        Teacher is the third rung: Click Neuron learned a rhythm, Sequence Neuron learned
+        sequence + timing jointly, Teacher brings a higher-IQ model into the pause —
+        metered by the tempo the first two rungs learned to measure.
+      </footer>
+    </main>
+    <script>
+      "use strict";
+      /* ================= CORE (pure logic, unit-tested) =================
+         No DOM, no fetch, no randomness. Deterministic throughout. */
+
+      function median(xs) {
+        if (!xs.length) return null;
+        var s = xs.slice().sort(function (a, b) { return a - b; });
+        var m = s.length >> 1;
+        return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+      }
+
+      /* Tempo profile: learned ONLY from the user's own keystrokes.
+         Per-digraph intervals (prev char -> char), capped history,
+         median pace. Pauses are data; very long gaps are rests, not
+         tempo, and are not filed as intervals. */
+      function TempoProfile(saved) {
+        this.digraphs = {};      // "a>b" -> [ms,...] recent intervals
+        this.intervals = [];     // all recent intervals
+        this.evidence = 0;       // total intervals ever measured
+        this.doubleSpace = 0;    // times user double-spaced after .?!
+        this.singleSpace = 0;    // times user single-spaced after .?!
+        if (saved) {
+          this.digraphs = saved.digraphs || {};
+          this.intervals = saved.intervals || [];
+          this.evidence = saved.evidence || 0;
+          this.doubleSpace = saved.doubleSpace || 0;
+          this.singleSpace = saved.singleSpace || 0;
+        }
+      }
+      TempoProfile.prototype.observe = function (prev, ch, ms) {
+        if (!(ms >= 16 && ms <= 4000)) return false; // rest or bounce: not tempo
+        var key = prev + ">" + ch;
+        (this.digraphs[key] = this.digraphs[key] || []).push(ms);
+        if (this.digraphs[key].length > 24) this.digraphs[key].shift();
+        this.intervals.push(ms);
+        if (this.intervals.length > 400) this.intervals.shift();
+        this.evidence++;
+        return true;
+      };
+      TempoProfile.prototype.beat = function () { return median(this.intervals); };
+      TempoProfile.prototype.digraphCount = function () {
+        var n = 0;
+        for (var k in this.digraphs) if (this.digraphs[k].length >= 2) n++;
+        return n;
+      };
+      /* Interval to spend releasing prev->ch at the user's pace.
+         Own digraph if measured at least twice, else the beat,
+         else null = DON'T KNOW YET. */
+      TempoProfile.prototype.intervalFor = function (prev, ch) {
+        var d = this.digraphs[prev + ">" + ch];
+        if (d && d.length >= 2) return median(d);
+        return this.beat();
+      };
+      /* A real pause, not the median: caution x beat, 350ms floor.
+         Confidence decays in silence: after a long rest the first
+         insertion waits longer, because the old beat may be stale. */
+      TempoProfile.prototype.pauseNeeded = function (caution, silenceMs) {
+        var beat = this.beat();
+        var base = beat === null ? 900 : Math.max(350, beat * caution);
+        if (silenceMs > 30000) base *= 1.5;
+        return base;
+      };
+      TempoProfile.prototype.doubleSpaceRate = function () {
+        var n = this.doubleSpace + this.singleSpace;
+        return n >= 3 ? this.doubleSpace / n : null; // null = DON'T KNOW YET
+      };
+      TempoProfile.prototype.toJSON = function () {
+        return { digraphs: this.digraphs, intervals: this.intervals,
+                 evidence: this.evidence, doubleSpace: this.doubleSpace,
+                 singleSpace: this.singleSpace };
+      };
+
+      /* Preserve the double-space trait in teacher text. Only when the
+         trait is actually learned (rate known and > 1/2), and only at
+         a sentence boundary. Returns possibly-adjusted suggestion. */
+      function applyDoubleSpace(doc, suggestion, rate) {
+        if (rate === null || rate <= 0.5 || !suggestion) return suggestion;
+        if (/[.?!]$/.test(doc) && /^[^ ]/.test(suggestion)) return "  " + suggestion;
+        if (/[.?!]$/.test(doc) && /^ [^ ]/.test(suggestion)) return " " + suggestion;
+        if (/[.?!] $/.test(doc) && /^[^ ]/.test(suggestion)) return " " + suggestion;
+        return suggestion;
+      }
+
+      /* Parse an OpenAI-compatible chat completion into tokens with
+         honest probabilities. prob is null when the provider gave no
+         logprobs — never invented. */
+      function parseCompletion(json) {
+        var choice = json && json.choices && json.choices[0];
+        if (!choice) return null;
+        var text = (choice.message && choice.message.content) || choice.text || "";
+        var lp = choice.logprobs && choice.logprobs.content;
+        var tokens = [];
+        if (Array.isArray(lp) && lp.length) {
+          for (var i = 0; i < lp.length; i++) {
+            var t = lp[i];
+            tokens.push({ text: t.token,
+              prob: (typeof t.logprob === "number") ? Math.exp(t.logprob) : null });
+          }
+          /* Trust the token stream over message text when both exist;
+             they should agree, and tokens carry the gate. */
+          var joined = tokens.map(function (t) { return t.text; }).join("");
+          if (joined) text = joined;
+        } else if (text) {
+          tokens = [{ text: text, prob: null }];
+        }
+        var hasLogprobs = tokens.some(function (t) { return t.prob !== null; });
+        return { text: text, tokens: tokens, hasLogprobs: hasLogprobs };
+      }
+
+      /* Confidence gate, per token. Characters inherit their token's
+         probability (that is the honest marginalization available:
+         the model priced the token, not each character). A token
+         below threshold stops the drip BEFORE that token. Ungated
+         tokens (prob null) pass, and are labeled ungated. */
+      function gateTokens(tokens, threshold) {
+        var chars = [], stoppedAt = -1;
+        for (var i = 0; i < tokens.length; i++) {
+          var t = tokens[i];
+          if (t.prob !== null && t.prob < threshold) { stoppedAt = i; break; }
+          for (var j = 0; j < t.text.length; j++) {
+            chars.push({ ch: t.text[j], prob: t.prob, token: i });
+          }
+        }
+        return { chars: chars, stoppedAt: stoppedAt,
+                 gated: tokens.some(function (t) { return t.prob !== null; }) };
+      }
+
+      /* The document: segments of user / machine text. Machine text is
+         provisional until the user writes past it or merges with it.
+         Machine characters are NEVER tempo evidence. */
+      function WeDocument() { this.segments = []; } // {text, origin, provisional}
+      WeDocument.prototype.text = function () {
+        return this.segments.map(function (s) { return s.text; }).join("");
+      };
+      WeDocument.prototype.lastChar = function () {
+        var t = this.text(); return t ? t[t.length - 1] : "";
+      };
+      WeDocument.prototype.counts = function () {
+        var u = 0, m = 0;
+        this.segments.forEach(function (s) {
+          if (s.origin === "user") u += s.text.length; else m += s.text.length;
+        });
+        return { user: u, machine: m };
+      };
+      WeDocument.prototype.appendUser = function (ch) {
+        /* Writing past provisional machine text accepts it. */
+        this.segments.forEach(function (s) { s.provisional = false; });
+        var last = this.segments[this.segments.length - 1];
+        if (last && last.origin === "user") last.text += ch;
+        else this.segments.push({ text: ch, origin: "user", provisional: false });
+      };
+      WeDocument.prototype.appendMachine = function (ch) {
+        var last = this.segments[this.segments.length - 1];
+        if (last && last.origin === "machine" && last.provisional) last.text += ch;
+        else this.segments.push({ text: ch, origin: "machine", provisional: true });
+      };
+      /* User typed the same character the machine had provisionally
+         inserted: merge — it becomes the user's, confirmed, not doubled. */
+      WeDocument.prototype.mergeLastMachineChar = function () {
+        var last = this.segments[this.segments.length - 1];
+        if (!last || last.origin !== "machine" || !last.provisional || !last.text) return null;
+        var ch = last.text[last.text.length - 1];
+        last.text = last.text.slice(0, -1);
+        if (!last.text) this.segments.pop();
+        this.appendUser(ch);
+        var u = this.segments[this.segments.length - 1];
+        u.confirmed = true;
+        return ch;
+      };
+      /* Backspace. Returns what was removed: {ch, origin, provisional}. */
+      WeDocument.prototype.backspace = function () {
+        var last = this.segments[this.segments.length - 1];
+        if (!last || !last.text) return null;
+        var removed = { ch: last.text[last.text.length - 1],
+                        origin: last.origin, provisional: !!last.provisional };
+        last.text = last.text.slice(0, -1);
+        if (!last.text) this.segments.pop();
+        return removed;
+      };
+      WeDocument.prototype.toJSON = function () { return this.segments; };
+      WeDocument.fromJSON = function (segs) {
+        var d = new WeDocument();
+        if (Array.isArray(segs)) d.segments = segs.filter(function (s) {
+          return s && typeof s.text === "string";
+        });
+        return d;
+      };
+      /* ================= /CORE ================= */
+
+      /* ================= UI + API ================= */
+      var $ = function (id) { return document.getElementById(id); };
+      var LS = { settings: "teacher.settings.v1", tempo: "teacher.tempo.v1",
+                 doc: "teacher.doc.v1" };
+
+      var PRESETS = {
+        groq: {
+          endpoint: "https://api.groq.com/openai/v1/chat/completions",
+          model: "openai/gpt-oss-120b", logprobs: false,
+          budget: "~30 req/min, ~1000/day free",
+          hint: "Groq free tier: big fast models, no card. It does NOT return logprobs " +
+                "(asking errors), so there is no confidence gate with Groq — the pause " +
+                "and your backspace are the gates. The page will say NO GATE, plainly."
+        },
+        openrouter: {
+          endpoint: "https://openrouter.ai/api/v1/chat/completions",
+          model: "meta-llama/llama-3.3-70b-instruct:free", logprobs: true,
+          budget: "~50 req/day free (:free models)",
+          hint: "OpenRouter :free models: about 50 requests/day without credit. Logprobs " +
+                "are returned by some models/routes and not others — the gate readout " +
+                "shows which you actually got, per response."
+        },
+        gemini: {
+          endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+          model: "gemini-2.5-flash", logprobs: true,
+          budget: "free tier, daily quotas",
+          hint: "The arrangement, plainly: on the AI Studio free tier, Google may use " +
+                "prompts and responses to improve its products, with human review. That is " +
+                "the deal you chose — the teacher learns you, and so does Google. Get a free " +
+                "key at aistudio.google.com/apikey; it stays in this browser only. Logprobs: " +
+                "Google has switched them off on current Gemini models for AI Studio keys, " +
+                "so expect NO CONFIDENCE GATE here — the page asks once, and if refused, " +
+                "says so and stops asking."
+        },
+        custom: {
+          endpoint: "", model: "", logprobs: true,
+          budget: "your endpoint, your budget",
+          hint: "Any OpenAI-compatible chat-completions endpoint. Logprobs are requested; " +
+                "if the endpoint rejects them, the request retries once without and the " +
+                "gate readout says NO GATE."
+        }
+      };
+      var DEFAULT_PROMPT =
+        "You are the teacher in a shared document. Continue the writer's text exactly " +
+        "where it stops, in the language of history and timelessness — the voice in " +
+        "which true things have always been written. Output only the continuation: " +
+        "no preamble, no explanation, no quotation marks around it, no restarting the " +
+        "sentence. Match the writer's register and rhythm. Write as \"we\" where the " +
+        "text reaches for it. A few sentences at most; the writer will take the pen back.";
+
+      var settings = { preset: "gemini", endpoint: PRESETS.gemini.endpoint,
+        model: PRESETS.gemini.model, apiKey: "", systemPrompt: DEFAULT_PROMPT,
+        threshold: 0.5, caution: 1.8, pace: 1, teacherOn: true };
+      try {
+        var savedS = JSON.parse(localStorage.getItem(LS.settings) || "null");
+        if (savedS) for (var k in settings) if (k in savedS) settings[k] = savedS[k];
+      } catch (e) {}
+      var tempo;
+      try { tempo = new TempoProfile(JSON.parse(localStorage.getItem(LS.tempo) || "null")); }
+      catch (e) { tempo = new TempoProfile(null); }
+      var doc;
+      try { doc = WeDocument.fromJSON(JSON.parse(localStorage.getItem(LS.doc) || "null")); }
+      catch (e) { doc = new WeDocument(); }
+
+      var state = {
+        lastUserKeyAt: 0, lastUserChar: "", typing: false,
+        buffer: null,        // {chars:[{ch,prob,token}], pos, context, gated, stoppedAt, rawTokens}
+        fetching: false, fetchSeq: 0, requests: 0, lastLatency: null,
+        lastError: "none", gateKnown: null, logprobsRejected: false, // null unknown, true gated, false no gate
+        accepted: 0, merged: 0, rejected: 0,
+        dripTimer: null, suppressedUntilKey: false, lastMachineAt: 0
+      };
+
+      function saveSettings() { try { localStorage.setItem(LS.settings, JSON.stringify(settings)); } catch (e) {} }
+      function saveTempo() { try { localStorage.setItem(LS.tempo, JSON.stringify(tempo.toJSON())); } catch (e) {} }
+      function saveDoc() { try { localStorage.setItem(LS.doc, JSON.stringify(doc.toJSON())); } catch (e) {} }
+
+      /* ---------- rendering ---------- */
+      function renderDoc() {
+        var el = $("type"), html = "";
+        doc.segments.forEach(function (s) {
+          var cls = "sym " + s.origin + (s.provisional ? " provisional" : "") +
+                    (s.confirmed ? " confirmed" : "");
+          html += '<span class="' + cls + '">' + escapeHtml(s.text) + "</span>";
+        });
+        el.innerHTML = html;
+        el.classList.toggle("empty", doc.text().length === 0);
+        /* Caret to end: this is an append-and-merge surface, like sequence.html. */
+        var sel = window.getSelection();
+        if (document.activeElement === el && sel) {
+          var range = document.createRange();
+          range.selectNodeContents(el); range.collapse(false);
+          sel.removeAllRanges(); sel.addRange(range);
+        }
+        el.scrollTop = el.scrollHeight;
+        var c = doc.counts();
+        $("userCount").textContent = c.user;
+        $("machineCount").textContent = c.machine;
+        $("mergedCount").textContent = state.merged;
+        $("rejectedCount").textContent = state.rejected;
+      }
+      function escapeHtml(s) {
+        return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+      function renderBuffer() {
+        var bv = $("bufferView");
+        if (!state.buffer) {
+          bv.textContent = state.fetching ? "asking the teacher…" :
+            "buffer empty — nothing fetched yet";
+        } else {
+          var b = state.buffer, html = "";
+          b.chars.forEach(function (c, i) {
+            var cls = i < b.pos ? "done" : (i === b.pos ? "next" : "");
+            html += '<span class="' + cls + '">' + escapeHtml(c.ch) + "</span>";
+          });
+          if (b.stoppedAt >= 0) html += ' <span class="gated">⛔ gated here — next token below threshold</span>';
+          bv.innerHTML = html || "buffer empty";
+        }
+        $("pmBuffer").textContent = state.buffer ?
+          (state.buffer.chars.length - state.buffer.pos) + " chars held" : "empty";
+        renderConfidence();
+      }
+      function renderConfidence() {
+        var bar = $("confBar"), fill = bar.querySelector("i"), legend = $("confLegend");
+        $("confTick").style.left = (settings.threshold * 100) + "%";
+        var next = state.buffer && state.buffer.chars[state.buffer.pos];
+        if (next && next.prob !== null) {
+          bar.classList.remove("ungated");
+          fill.style.width = Math.round(next.prob * 100) + "%";
+          legend.textContent = "next-token confidence " + Math.round(next.prob * 100) +
+            "% (token probability; characters inherit their token's price) · amber tick = threshold";
+        } else if (state.gateKnown === false) {
+          bar.classList.add("ungated"); fill.style.width = "100%";
+          legend.textContent = "NO CONFIDENCE GATE — this provider returned no logprobs. " +
+            "No number is shown because none exists. Pause + backspace are the only gates.";
+        } else {
+          bar.classList.add("ungated"); fill.style.width = "0%";
+          legend.textContent = "next-token confidence — no logprobs yet, so no number is shown. A faked number would be a lie.";
+        }
+      }
+      function setHandoff(mode, title, detail) {
+        $("handoff").dataset.state = mode;
+        $("handoffState").textContent = title;
+        if (detail !== undefined) $("handoffDetail").textContent = detail;
+        $("pmState").textContent = title.toLowerCase();
+        $("pulse").className = "pulse" + (mode === "inserting" ? "" :
+          mode === "fetching" ? " wait" : " idle");
+      }
+      function renderStats() {
+        var beat = tempo.beat();
+        $("paceNum").textContent = beat === null ? "DON'T KNOW YET" : Math.round(beat) + " ms";
+        $("statBeat").textContent = beat === null ? "DON'T KNOW YET — type, and it learns" :
+          Math.round(beat) + " ms";
+        $("statEvidence").textContent = tempo.evidence;
+        $("stEvidence").textContent = tempo.evidence;
+        $("statDigraphs").textContent = tempo.digraphCount();
+        $("statPause").textContent = Math.round(tempo.pauseNeeded(settings.caution, 0)) + " ms";
+        var rate = tempo.doubleSpaceRate();
+        $("statDouble").textContent = rate === null ? "DON'T KNOW YET" :
+          Math.round(rate * 100) + "% (" + tempo.doubleSpace + " double / " +
+          tempo.singleSpace + " single)";
+        $("statFate").textContent = state.accepted + " / " + state.merged + " / " + state.rejected;
+        $("stProvider").textContent = settings.preset;
+        $("stModel").textContent = settings.model || "—";
+        var gate = state.gateKnown === null ? "unknown until first response" :
+          state.gateKnown ? "ON — logprobs" : "NO GATE — no logprobs";
+        $("stGate").textContent = gate;
+        $("stGate").className = state.gateKnown === false ? "warn" :
+          state.gateKnown === true ? "live" : "";
+        $("statGate").textContent = gate;
+        $("statGate").className = state.gateKnown === false ? "warn" :
+          state.gateKnown === true ? "good" : "";
+        $("stReq").textContent = state.requests;
+        $("statReq").textContent = state.requests;
+        $("statBudget").textContent = PRESETS[settings.preset].budget;
+        var lat = state.lastLatency === null ? "—" : Math.round(state.lastLatency) + " ms";
+        $("stLatency").textContent = lat; $("statLatency").textContent = lat;
+        $("statError").textContent = state.lastError;
+        $("presetHint").textContent = PRESETS[settings.preset].hint;
+      }
+      function renderAll() { renderDoc(); renderBuffer(); renderStats(); }
+
+      /* ---------- the drip: buffer released at the user's pace ---------- */
+      function stopDrip() {
+        if (state.dripTimer) { clearTimeout(state.dripTimer); state.dripTimer = null; }
+      }
+      function scheduleDrip(first) {
+        stopDrip();
+        if (!settings.teacherOn || !state.buffer) return;
+        var b = state.buffer;
+        if (b.pos >= b.chars.length) return;
+        var now = performance.now();
+        var delay;
+        if (first) {
+          /* First character only into a real pause. */
+          var silence = state.lastUserKeyAt ? now - state.lastUserKeyAt : 1e9;
+          delay = Math.max(0, tempo.pauseNeeded(settings.caution, silence) - silence);
+        } else {
+          var prev = doc.lastChar(), next = b.chars[b.pos].ch;
+          var iv = tempo.intervalFor(prev, next);
+          delay = (iv === null ? 260 : iv) / settings.pace;
+          delay = Math.max(16, delay); // no floor but the screen's refresh
+        }
+        state.dripTimer = setTimeout(dripOnce, delay);
+      }
+      function dripOnce() {
+        state.dripTimer = null;
+        if (!settings.teacherOn || !state.buffer) return;
+        /* Never while typing: if a user key landed inside the pause
+           window, hands off and re-evaluate. */
+        var silence = performance.now() - state.lastUserKeyAt;
+        if (state.lastUserKeyAt && silence < tempo.pauseNeeded(settings.caution, silence)) {
+          setHandoff("waiting", "YOUR HANDS ARE MOVING", "teacher keeps hands off while you type");
+          scheduleDrip(true);
+          return;
+        }
+        var b = state.buffer;
+        if (b.pos >= b.chars.length) {
+          setHandoff("waiting", "BUFFER SPENT",
+            b.stoppedAt >= 0 ? "gated token held back — write past it or lower the threshold" :
+            "continuation delivered — your pause will ask for more");
+          maybeFetch();
+          return;
+        }
+        var c = b.chars[b.pos++];
+        doc.appendMachine(c.ch);
+        state.lastMachineAt = performance.now();
+        setHandoff("inserting", "TEACHER IS WRITING",
+          (c.prob !== null ? "token confidence " + Math.round(c.prob * 100) + "% · " :
+           "no confidence gate · ") + "at your pace · type to take the pen back");
+        renderDoc(); renderBuffer(); saveDoc();
+        if (b.pos >= b.chars.length) { scheduleDrip(false); maybeFetch(); }
+        else scheduleDrip(false);
+      }
+
+      /* ---------- fetching the continuation ---------- */
+      function contextTail() {
+        var t = doc.text();
+        return t.length > 4000 ? t.slice(-4000) : t;
+      }
+      function maybeFetch(force) {
+        if (!settings.teacherOn || state.fetching) return;
+        if (state.buffer && state.buffer.pos < state.buffer.chars.length) return;
+        if (!settings.apiKey || !settings.endpoint || !settings.model) {
+          setHandoff("waiting", "NO TEACHER YET",
+            "add your free AI Studio key — your tempo is learned either way");
+          return;
+        }
+        if (!force && doc.text().trim().length < 12) {
+          setHandoff("waiting", "WRITE A LITTLE FIRST",
+            "the teacher continues a document, not a blank — a line or so is enough");
+          return;
+        }
+        if (!force && state.suppressedUntilKey) return;
+        fetchContinuation();
+      }
+      function fetchContinuation() {
+        var seq = ++state.fetchSeq;
+        var context = contextTail();
+        state.fetching = true;
+        setHandoff("fetching", "ASKING THE TEACHER",
+          settings.preset + " · " + settings.model + " · request #" + (state.requests + 1));
+        renderBuffer();
+        var started = performance.now();
+        var wantLogprobs = PRESETS[settings.preset].logprobs && !state.logprobsRejected;
+        requestOnce(wantLogprobs, context).then(function (res) {
+          if (seq !== state.fetchSeq) return; // superseded
+          state.fetching = false;
+          state.requests++;
+          state.lastLatency = performance.now() - started;
+          state.lastError = "none";
+          acceptResponse(res, context);
+        }).catch(function (err) {
+          if (seq !== state.fetchSeq) return;
+          /* Provider rejected logprobs: retry once without, honestly. */
+          if (wantLogprobs && err && err.status >= 400 && err.status < 500) {
+            requestOnce(false, context).then(function (res) {
+              if (seq !== state.fetchSeq) return;
+              state.fetching = false;
+              state.requests++;
+              state.lastLatency = performance.now() - started;
+              state.logprobsRejected = true;
+              state.lastError = "logprobs rejected by provider — retried without; NO GATE (won't ask again this session)";
+              acceptResponse(res, context);
+            }).catch(function (err2) { fetchFailed(seq, err2); });
+          } else fetchFailed(seq, err);
+        });
+      }
+      function fetchFailed(seq, err) {
+        if (seq !== state.fetchSeq) return;
+        state.fetching = false;
+        var msg;
+        if (err && err.status) {
+          msg = "HTTP " + err.status + (err.body ? " — " + String(err.body).slice(0, 160) : "");
+        } else {
+          msg = "network/CORS failure — the provider may block browser calls, " +
+                "or the endpoint is wrong. Nothing was faked; no suggestion exists.";
+        }
+        state.lastError = msg;
+        setHandoff("error", "TEACHER UNREACHABLE", msg);
+        renderBuffer(); renderStats();
+      }
+      function requestOnce(withLogprobs, context) {
+        var body = {
+          model: settings.model,
+          messages: [
+            { role: "system", content: settings.systemPrompt },
+            { role: "user", content: "Continue this document exactly where it stops. " +
+              "Output only the continuation.\n\n---\n" + context }
+          ],
+          temperature: 0.7,
+          max_tokens: 220
+        };
+        if (withLogprobs) { body.logprobs = true; body.top_logprobs = 5; }
+        return fetch(settings.endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json",
+                     "Authorization": "Bearer " + settings.apiKey },
+          body: JSON.stringify(body)
+        }).then(function (r) {
+          return r.text().then(function (txt) {
+            if (!r.ok) { var e = new Error("http"); e.status = r.status; e.body = txt; throw e; }
+            return JSON.parse(txt);
+          });
+        });
+      }
+      function acceptResponse(json, contextAtFetch) {
+        var parsed = parseCompletion(json);
+        if (!parsed || !parsed.text) {
+          state.lastError = "empty completion from provider";
+          setHandoff("error", "EMPTY ANSWER", "provider returned no continuation text");
+          renderAll(); return;
+        }
+        /* If the user wrote on while we fetched, the continuation may
+           no longer join the document. Keep it only if the document
+           still ends where the fetch began (or the user merged into it). */
+        var nowText = doc.text();
+        if (!nowText.endsWith(contextAtFetch.slice(-80)) && contextAtFetch.length >= 80) {
+          state.lastError = "document moved during fetch — stale continuation discarded";
+          setHandoff("waiting", "STALE CONTINUATION DISCARDED",
+            "you wrote on while the teacher thought; your next pause asks again");
+          renderAll(); return;
+        }
+        var text = parsed.text.replace(/^\s+/, function (m) {
+          /* Keep at most the spacing the document needs; the double-space
+             trait is re-applied below from the user's own habit. */
+          return /[.!?]$/.test(doc.text()) ? " " : (/ $/.test(doc.text()) ? "" : " ");
+        });
+        text = applyDoubleSpace(doc.text(), text, tempo.doubleSpaceRate());
+        /* Re-tokenize honestly: if we altered leading spacing, the first
+           token's probability no longer prices the altered text, so the
+           altered prefix chars are ungated and labeled so. */
+        var tokens = parsed.tokens.slice();
+        if (tokens.length && parsed.text !== text) {
+          var joined = tokens.map(function (t) { return t.text; }).join("");
+          if (joined !== text) {
+            var common = 0;
+            while (common < joined.length && common < text.length &&
+                   joined[joined.length - 1 - common] === text[text.length - 1 - common]) common++;
+            var prefix = text.slice(0, text.length - common);
+            var suffix = text.slice(text.length - common);
+            tokens = [];
+            if (prefix) tokens.push({ text: prefix, prob: null });
+            /* Altered text was never priced by the model: ungated, labeled. */
+            if (suffix) tokens.push({ text: suffix, prob: null });
+          }
+        }
+        var gated = gateTokens(tokens, settings.threshold);
+        state.gateKnown = parsed.hasLogprobs;
+        state.buffer = { chars: gated.chars, pos: 0, gated: gated.gated,
+                         stoppedAt: gated.stoppedAt, context: contextAtFetch };
+        setHandoff("waiting", "CONTINUATION HELD",
+          gated.chars.length + " chars buffered · " +
+          (parsed.hasLogprobs ? "confidence gate ON" : "NO CONFIDENCE GATE — no logprobs") +
+          " · released into your pause at your pace");
+        renderAll();
+        scheduleDrip(true);
+      }
+
+      /* ---------- your keys: tempo, merge, rejection ---------- */
+      function noteSentenceSpacing() {
+        /* Called after a user space: classify .?! + space(s) + next char
+           once the next non-space arrives. Simpler: look at the tail. */
+        var t = doc.text();
+        var m = t.match(/[.?!]( +)([^ ])$/);
+        if (m) {
+          if (m[1].length >= 2) tempo.doubleSpace++;
+          else tempo.singleSpace++;
+          saveTempo();
+        }
+      }
+      function onUserChar(ch) {
+        var now = performance.now();
+        stopDrip();
+        state.suppressedUntilKey = false;
+        var prev = doc.lastChar();
+        /* Merge: you typed exactly what the teacher had provisionally
+           written, and the buffer's next char agrees it was coming. */
+        var lastSeg = doc.segments[doc.segments.length - 1];
+        var merged = false;
+        if (lastSeg && lastSeg.origin === "machine" && lastSeg.provisional &&
+            lastSeg.text && lastSeg.text[lastSeg.text.length - 1] === ch) {
+          doc.mergeLastMachineChar();
+          state.merged++;
+          merged = true;
+          if (state.buffer) {
+            /* The merged char was already released; buffer stays valid. */
+          }
+        } else {
+          var hadProvisional = lastSeg && lastSeg.origin === "machine" && lastSeg.provisional;
+          if (hadProvisional) state.accepted += lastSeg.text.length;
+          doc.appendUser(ch);
+          /* Divergence: if the buffer expected a different next char,
+             it no longer joins this document. Discard it. */
+          if (state.buffer && state.buffer.pos < state.buffer.chars.length) {
+            if (state.buffer.chars[state.buffer.pos].ch === ch) {
+              state.buffer.pos++; // you typed the held char yourself: merge with buffer
+              state.merged++;
+            } else {
+              state.buffer = null;
+              state.fetchSeq++; // any in-flight answer is now stale
+            }
+          }
+        }
+        if (state.lastUserKeyAt && state.lastUserChar) {
+          tempo.observe(state.lastUserChar, ch, now - state.lastUserKeyAt);
+        }
+        state.lastUserKeyAt = now;
+        state.lastUserChar = ch;
+        noteSentenceSpacing();
+        saveTempo(); saveDoc();
+        setHandoff("waiting", merged ? "MERGED — YOURS NOW" : "YOU ARE WRITING",
+          "teacher hands off · your pause is the invitation");
+        renderAll();
+        /* Fetch ahead during the pause so the drip can start on time,
+           but only release into a real pause (scheduleDrip enforces). */
+        clearTimeout(onUserChar._t);
+        onUserChar._t = setTimeout(function () {
+          if (state.buffer && state.buffer.pos < state.buffer.chars.length) scheduleDrip(true);
+          else maybeFetch();
+        }, 450);
+      }
+      function onBackspace() {
+        stopDrip();
+        var removed = doc.backspace();
+        if (!removed) return;
+        if (removed.origin === "machine" && removed.provisional) {
+          state.rejected++;
+          /* Rejection is learned from: discard the rest of that
+             continuation and do not re-ask until you write again. */
+          state.buffer = null;
+          state.fetchSeq++;
+          state.suppressedUntilKey = true;
+          setHandoff("waiting", "REJECTED — LEARNED",
+            "that continuation is discarded; the teacher waits for your next words");
+        } else {
+          if (state.buffer) { state.buffer = null; state.fetchSeq++; }
+          setHandoff("waiting", "YOU ARE EDITING", "buffer discarded — it no longer joins");
+        }
+        state.lastUserKeyAt = performance.now();
+        saveDoc(); renderAll();
+      }
+
+      var typeEl = $("type");
+      typeEl.addEventListener("keydown", function (e) {
+        if (e.metaKey || e.ctrlKey || e.altKey) return; // copy/paste etc. stay native
+        if (e.key === "Backspace") { e.preventDefault(); onBackspace(); }
+        else if (e.key === "Enter") { e.preventDefault(); onUserChar("\n"); }
+        else if (e.key === "Tab") { e.preventDefault(); onUserChar("\t"); }
+        else if (e.key.length === 1) { e.preventDefault(); onUserChar(e.key); }
+      });
+      typeEl.addEventListener("paste", function (e) {
+        e.preventDefault();
+        var text = (e.clipboardData || window.clipboardData).getData("text");
+        if (!text) return;
+        stopDrip();
+        if (state.buffer) { state.buffer = null; state.fetchSeq++; }
+        for (var i = 0; i < text.length; i++) doc.appendUser(text[i]);
+        state.lastUserKeyAt = performance.now();
+        state.lastUserChar = text[text.length - 1];
+        saveDoc(); renderAll();
+      });
+      typeEl.addEventListener("focus", function () {
+        $("focusNote").textContent = "keyboard connected — write, then pause";
+        $("focusNote").classList.add("on");
+      });
+      typeEl.addEventListener("blur", function () {
+        $("focusNote").textContent = "keyboard not connected — click the box";
+        $("focusNote").classList.remove("on");
+      });
+
+      /* Pause monitor ticker */
+      setInterval(function () {
+        if (!state.lastUserKeyAt) return;
+        var silence = performance.now() - state.lastUserKeyAt;
+        $("pmSince").textContent = silence < 1000 ? Math.round(silence) + " ms" :
+          (silence / 1000).toFixed(1) + " s";
+        $("pmNeed").textContent =
+          Math.round(tempo.pauseNeeded(settings.caution, silence)) + " ms";
+      }, 120);
+
+      /* ---------- settings wiring ---------- */
+      function syncSettingsUI() {
+        $("preset").value = settings.preset;
+        $("endpoint").value = settings.endpoint;
+        $("model").value = settings.model;
+        $("apiKey").value = settings.apiKey;
+        $("systemPrompt").value = settings.systemPrompt;
+        $("threshold").value = settings.threshold;
+        $("thresholdOut").textContent = Math.round(settings.threshold * 100) + "%";
+        $("caution").value = settings.caution;
+        $("cautionOut").textContent = Number(settings.caution).toFixed(1) + "×";
+        $("pace").value = settings.pace;
+        $("paceOut").textContent = Number(settings.pace).toFixed(2) + "×";
+        $("autoToggle").setAttribute("aria-pressed", settings.teacherOn ? "true" : "false");
+        $("autoToggle").textContent = settings.teacherOn ? "Teacher on" : "Teacher off";
+      }
+      $("preset").addEventListener("change", function () {
+        settings.preset = this.value;
+        var p = PRESETS[settings.preset];
+        if (p.endpoint) settings.endpoint = p.endpoint;
+        if (p.model) settings.model = p.model;
+        state.gateKnown = null; state.logprobsRejected = false; state.buffer = null; state.fetchSeq++;
+        saveSettings(); syncSettingsUI(); renderAll();
+      });
+      [["endpoint", "endpoint"], ["model", "model"], ["apiKey", "apiKey"],
+       ["systemPrompt", "systemPrompt"]].forEach(function (pair) {
+        $(pair[0]).addEventListener("input", function () {
+          settings[pair[1]] = this.value;
+          if (pair[1] === "endpoint" || pair[1] === "model") {
+            state.gateKnown = null; state.logprobsRejected = false; state.buffer = null; state.fetchSeq++;
+          }
+          saveSettings(); renderStats();
+        });
+      });
+      $("threshold").addEventListener("input", function () {
+        settings.threshold = parseFloat(this.value);
+        $("thresholdOut").textContent = Math.round(settings.threshold * 100) + "%";
+        saveSettings(); renderConfidence();
+      });
+      $("caution").addEventListener("input", function () {
+        settings.caution = parseFloat(this.value);
+        $("cautionOut").textContent = settings.caution.toFixed(1) + "×";
+        saveSettings(); renderStats();
+      });
+      $("pace").addEventListener("input", function () {
+        settings.pace = parseFloat(this.value);
+        $("paceOut").textContent = settings.pace.toFixed(2) + "×";
+        saveSettings();
+      });
+      $("autoToggle").addEventListener("click", function () {
+        settings.teacherOn = !settings.teacherOn;
+        if (!settings.teacherOn) { stopDrip(); setHandoff("waiting", "TEACHER OFF",
+          "your tempo is still learned; nothing is fetched or inserted"); }
+        saveSettings(); syncSettingsUI();
+      });
+      $("fetchNow").addEventListener("click", function () {
+        state.suppressedUntilKey = false;
+        if (state.buffer && state.buffer.pos < state.buffer.chars.length) scheduleDrip(true);
+        else maybeFetch(true);
+      });
+      $("clearBuffer").addEventListener("click", function () {
+        stopDrip(); state.buffer = null; state.fetchSeq++; state.fetching = false;
+        setHandoff("waiting", "BUFFER DISCARDED", "your next pause may ask again");
+        renderAll();
+      });
+      $("copyDoc").addEventListener("click", function () {
+        var t = doc.text();
+        if (navigator.clipboard) navigator.clipboard.writeText(t);
+        setHandoff("waiting", "COPIED", t.length + " characters — the we document, yours to keep");
+      });
+      $("clearDoc").addEventListener("click", function () {
+        stopDrip(); doc = new WeDocument(); state.buffer = null; state.fetchSeq++;
+        state.lastUserChar = ""; saveDoc(); renderAll();
+        setHandoff("waiting", "BLANK PAGE", "tempo profile kept; document cleared");
+      });
+      $("wipeTempo").addEventListener("click", function () {
+        tempo = new TempoProfile(null); saveTempo(); renderAll();
+        setHandoff("waiting", "TEMPO WIPED", "DON'T KNOW YET again — type, and it re-learns");
+      });
+
+      syncSettingsUI();
+      renderAll();
+      if (!settings.apiKey) {
+        setHandoff("waiting", "NO TEACHER YET",
+          "add your free AI Studio key (aistudio.google.com/apikey) — meanwhile your tempo is learned");
+      }
+    </script>
+  </body>
+</html>

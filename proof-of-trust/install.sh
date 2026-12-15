@@ -304,15 +304,38 @@ for i in $(seq 1 30); do
   [ "$i" = 30 ] && die_journal pot-llama "llama-server did not come up"
   sleep 2
 done
-curl -fsS http://127.0.0.1:7681/ >/dev/null \
+# Every check retries: systemctl restart returns when the process
+# starts, not when Python has imported, loaded layers, and bound
+# the port. Single-shot curls here raced pot-web startup on
+# 2026-12-15, failed a good update, and rolled it back.
+wait_url() { # url seconds
+  local i
+  for i in $(seq 1 "$2"); do
+    curl -fsS "$1" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  return 1
+}
+wait_code() { # url expected seconds; echoes last code
+  local i code=000
+  for i in $(seq 1 "$3"); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' "$1")
+    [ "$code" = "$2" ] && { echo "$code"; return 0; }
+    sleep 1
+  done
+  echo "$code"; return 1
+}
+wait_url http://127.0.0.1:7681/ 20 \
   || die_journal pot-terminal "ttyd not answering on 127.0.0.1:7681"
-curl -fsS http://127.0.0.1/chain-head >/dev/null \
+wait_url http://127.0.0.1/chain-head 30 \
   || die_journal pot-web "pot-web not answering"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/terminal)
-[ "$code" = 200 ] || die "expected open 200 on /terminal, got $code"
-code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/v1/models)
-[ "$code" = 200 ] || die "expected open 200 on /v1/models, got $code"
-curl -fsS http://127.0.0.1/chain-info >/dev/null \
+code=$(wait_code http://127.0.0.1/terminal 200 20) \
+  || die "expected open 200 on /terminal, got $code"
+code=$(wait_code http://127.0.0.1/ 200 20) \
+  || die "expected open 200 on / (terminal), got $code"
+code=$(wait_code http://127.0.0.1/v1/models 200 20) \
+  || die "expected open 200 on /v1/models, got $code"
+wait_url http://127.0.0.1/chain-info 20 \
   || die "/chain-info not answering"
 # record socket really up and guest-reachable (this is what silently
 # died when the unit lacked RuntimeDirectory=):

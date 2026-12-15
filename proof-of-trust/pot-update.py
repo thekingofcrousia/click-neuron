@@ -68,7 +68,7 @@ def chain_log(commit, files, result, detail=""):
     or undoes an update; fall back to a plain file."""
     ev = {"kind": "self_update", "data": {
         "commit": commit, "files": files, "result": result,
-        "detail": detail[:300]}}
+        "detail": detail[:4000]}}
     try:
         s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         s.settimeout(5)
@@ -191,7 +191,15 @@ def apply(sha, downloads, changed):
             return "applied", "via install.sh"
         rollback(backup_dir, changed)
         systemctl("restart", "pot-web.service", "pot-terminal.service")
-        return "failed", (r.stdout + r.stderr)[-300:]
+        # Never truncate the reason: full tail to the journal,
+        # ERROR lines + tail to the chain. A 300-char tail once
+        # hid exactly which verify step failed (2026-12-15).
+        out = r.stdout + r.stderr
+        print("pot-update: installer output tail:\n" + out[-8000:],
+              file=sys.stderr)
+        errors = "\n".join(l for l in out.splitlines()
+                           if "ERROR" in l or "error" in l.lower())
+        return "failed", (errors + "\n---\n" + out[-2000:]).strip()
 
     for name in changed:
         install_file(name, downloads[name])

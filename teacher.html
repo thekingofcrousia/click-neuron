@@ -578,9 +578,11 @@
           endpoint: "https://crousia.com/v1/chat/completions",
           model: "LFM2.5-1.2B-Instruct-Q4_K_M", logprobs: true,
           maxTokens: 80, contextChars: 1200, topLogprobs: 3, timeoutMs: 60000,
+          keyRequired: false,
           budget: "your box, your model — no quota but patience",
           hint: "The liquid model on crousia.com (LFM2.5-1.2B under llama.cpp). " +
-                "API key = your web password. Native logprobs, so the confidence " +
+                "No API key — the box is open, openness is the proof. " +
+                "Native logprobs, so the confidence " +
                 "gate is ON. Asks are kept small (80 tokens, last 1200 chars) " +
                 "because it thinks at typing speed (~14 tok/s) and Safari/" +
                 "Cloudflare kill long requests — small and honest beats big and dead."
@@ -837,7 +839,8 @@
       function maybeFetch(force) {
         if (!settings.teacherOn || state.fetching) { refreshState(); return; }
         if (state.buffer && state.buffer.pos < state.buffer.chars.length) return;
-        if (!settings.apiKey || !settings.endpoint || !settings.model) {
+        if ((!settings.apiKey && PRESETS[settings.preset].keyRequired !== false) ||
+            !settings.endpoint || !settings.model) {
           refreshState(); return;
         }
         if (!force && doc.text().trim().length < 12) { refreshState(); return; }
@@ -903,12 +906,11 @@
         var controller = ("AbortController" in window) ? new AbortController() : null;
         var timer = controller ? setTimeout(function () { controller.abort(); },
                                            params.timeoutMs) : null;
-        var opts = {
-          method: "POST",
-          headers: { "Content-Type": "application/json",
-                     "Authorization": "Bearer " + settings.apiKey.trim() },
-          body: JSON.stringify(body)
-        };
+        var headers = { "Content-Type": "application/json" };
+        if (settings.apiKey.trim())
+          headers["Authorization"] = "Bearer " + settings.apiKey.trim();
+        var opts = { method: "POST", headers: headers,
+                     body: JSON.stringify(body) };
         if (controller) opts.signal = controller.signal;
         return fetch(settings.endpoint.trim(), opts).catch(function (e) {
           e.kind = (e && e.name === "AbortError") ? "timeout" : "network";
@@ -1119,7 +1121,7 @@
           bufferHeld: !!state.buffer &&
             state.buffer.pos < state.buffer.chars.length,
           focused: state.focused, error: state.errorMsg,
-          hasKey: !!settings.apiKey,
+          hasKey: !!settings.apiKey || PRESETS[settings.preset].keyRequired === false,
           docShort: doc.text().trim().length < 12,
           silenceMs: silence,
           pauseNeededMs: tempo.pauseNeeded(settings.caution, silence || 0),
@@ -1222,7 +1224,7 @@
 
       syncSettingsUI();
       renderAll();
-      if (!settings.apiKey) {
+      if (!settings.apiKey && PRESETS[settings.preset].keyRequired !== false) {
         setHandoff("waiting", "NO TEACHER YET",
           "add your free AI Studio key (aistudio.google.com/apikey) — meanwhile your tempo is learned");
       }

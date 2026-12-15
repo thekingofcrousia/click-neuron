@@ -47,4 +47,7 @@ t('crousia small params',html.includes('maxTokens: 80, contextChars: 1200, topLo
 t('gemini params unchanged',/gemini:[\s\S]{0,300}maxTokens: 220, contextChars: 4000, topLogprobs: 5/.test(html));
 t('request uses preset params',html.includes('max_tokens: params.maxTokens')&&html.includes('body.top_logprobs = params.topLogprobs')&&html.includes('presetParams().contextChars'));
 t('timeout named distinctly',describeFetchError({kind:'timeout',message:'timed out after 60s'},'https://crousia.com/v1/chat/completions').includes('timed out waiting for'));
+t('crousia needs no key',html.includes('keyRequired: false')&&html.includes('PRESETS[settings.preset].keyRequired !== false'));
+t('auth header only when key present',html.includes('if (settings.apiKey.trim())'));
+t('no web-password hint',!html.includes('API key = your web password'));
 console.log(pass+'/'+(pass+fail)+' pass'); process.exit(fail?1:0);

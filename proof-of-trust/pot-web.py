@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Web + auth recorder: serves the mysterious page on :80 (Cloudflare
-in front terminates TLS), /chain-head shows the hash-chain head, and
-every request + sshd auth line (via journal) enters the chain.
-Minute summaries feed L1; surprise feeds L2. No secrets recorded.
+"""Proof of Trust, open. Radical openness is the point — no password
+anywhere public. Jeremiah's SSH key is his own door; the toy itself
+is unguarded, because a guard would contradict the proof.
 
-Stage 2 (2026-12-15): authenticated reverse proxy, localhost upstreams
-only —
-  /terminal/*  -> ttyd on 127.0.0.1:7681 (HTTP Basic auth)
-  /v1/*        -> llama-server on 127.0.0.1:8080 (Bearer or Basic auth,
-                  CORS for teacher.html)
-The password itself is never stored: /etc/proof-of-trust/web-auth.json
-holds a PBKDF2-HMAC-SHA256 hash with a per-install salt, written by
-install.sh from a password Jeremiah types at install time. Auth
-headers and request bodies are never written to the chain."""
-import base64
-import hashlib
-import hmac
+  /            phone-first front page (talk to the model, terminal)
+  /terminal/*  ttyd on 127.0.0.1:7681, sandboxed `guest` user,
+               recorded through pot-shell into the chain
+  /v1/*        llama-server on 127.0.0.1:8080, open, CORS,
+               rate-limited + token-capped so one visitor cannot
+               pin the CPU forever; requests enter the chain
+  /chain-head  hash-chain head (text)
+  /chain-info  {head, records} JSON for the front page
+
+Guest sessions record through a Unix socket into this daemon, so
+guest never reads or writes chain state directly. Auth headers and
+request bodies are never written to the chain. No secrets recorded.
+"""
 import json
 import os
 import select
@@ -33,10 +33,15 @@ from recorder import ChainLog  # noqa: E402
 from layers import FourLayers, MinuteSummary  # noqa: E402
 
 STATE = os.environ.get("POT_STATE", "/var/lib/proof-of-trust")
-PAGE = Path(os.environ.get(
-    "POT_PAGE", "/opt/proof-of-trust/mysterious.html")).read_bytes()
-AUTH_FILE = os.environ.get("POT_AUTH_FILE",
-                           "/etc/proof-of-trust/web-auth.json")
+PAGE_PATH = Path(os.environ.get(
+    "POT_PAGE", "/opt/proof-of-trust/mysterious.html"))
+
+
+def page_bytes():
+    try:
+        return PAGE_PATH.read_bytes()
+    except OSError:
+        return "CROUSIA — it remembers how you arrived\n".encode()
 TERMINAL_UPSTREAM = ("127.0.0.1", int(os.environ.get("POT_TTYD_PORT", "7681")))
 MODEL_UPSTREAM = ("127.0.0.1", int(os.environ.get("POT_LLAMA_PORT", "8080")))
 log = ChainLog(f"{STATE}/chain.jsonl")
@@ -45,66 +50,60 @@ stack.load()
 minute = MinuteSummary()
 lock = threading.Lock()
 
+# Open model, sane limits: a toy anyone may play with, not a CPU
+# anyone may pin. Per-visitor token bucket + a global concurrency
+# cap + server-side max_tokens ceiling (client asks are clamped).
+MODEL_MAX_TOKENS = int(os.environ.get("POT_MODEL_MAX_TOKENS", "160"))
+MODEL_MAX_BODY = int(os.environ.get("POT_MODEL_MAX_BODY", "32768"))
+MODEL_RATE_PER_MIN = float(os.environ.get("POT_MODEL_RATE_PER_MIN", "12"))
+MODEL_MAX_CONCURRENT = int(os.environ.get("POT_MODEL_MAX_CONCURRENT", "2"))
+RECORD_SOCKET = os.environ.get("POT_RECORD_SOCKET",
+                               "/run/proof-of-trust/record.sock")
+_buckets = {}          # visitor -> [tokens, last_refill_monotonic]
+_model_sem = threading.BoundedSemaphore(MODEL_MAX_CONCURRENT)
 
-def password_ok(candidate: str) -> bool:
-    """Constant-time check against the PBKDF2 hash install.sh wrote."""
+
+def visitor_id(handler):
+    """Real visitor behind Cloudflare, else the socket peer."""
+    return (handler.headers.get("CF-Connecting-IP")
+            or handler.client_address[0])
+
+
+def rate_ok(visitor):
+    now = time.monotonic()
+    with lock:
+        tokens, last = _buckets.get(visitor, (MODEL_RATE_PER_MIN, now))
+        tokens = min(MODEL_RATE_PER_MIN,
+                     tokens + (now - last) * MODEL_RATE_PER_MIN / 60.0)
+        if tokens < 1.0:
+            _buckets[visitor] = (tokens, now)
+            return False
+        _buckets[visitor] = (tokens - 1.0, now)
+        if len(_buckets) > 4096:  # bound memory; oldest refill wins
+            for k in sorted(_buckets, key=lambda k: _buckets[k][1])[:1024]:
+                del _buckets[k]
+        return True
+
+
+def clamp_model_body(raw):
+    """Clamp max_tokens/top_logprobs server-side. Returns bytes.
+    Unparseable bodies pass through — llama-server will say so."""
     try:
-        rec = json.loads(Path(AUTH_FILE).read_text())
-        digest = hashlib.pbkdf2_hmac(
-            "sha256", candidate.encode(),
-            bytes.fromhex(rec["salt_hex"]), int(rec["iterations"]))
-        return hmac.compare_digest(digest.hex(), rec["hash_hex"])
+        obj = json.loads(raw)
+        if not isinstance(obj, dict):
+            return raw
+        mt = obj.get("max_tokens")
+        if not isinstance(mt, int) or mt <= 0 or mt > MODEL_MAX_TOKENS:
+            obj["max_tokens"] = MODEL_MAX_TOKENS
+        if isinstance(obj.get("top_logprobs"), int):
+            obj["top_logprobs"] = max(0, min(5, obj["top_logprobs"]))
+        return json.dumps(obj).encode()
     except Exception:
-        return False  # no auth file = locked, never open
+        return raw
 
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
-
-    # -- auth ---------------------------------------------------------
-    def _basic_password(self):
-        auth = self.headers.get("Authorization", "")
-        if auth.startswith("Basic "):
-            try:
-                decoded = base64.b64decode(auth[6:]).decode()
-                user, _, pw = decoded.partition(":")
-                if user == "jeremiah":
-                    return pw
-            except Exception:
-                pass
-        return None
-
-    def _bearer_password(self):
-        auth = self.headers.get("Authorization", "")
-        return auth[7:] if auth.startswith("Bearer ") else None
-
-    def _authorized(self, allow_bearer=False):
-        pw = self._basic_password()
-        if pw is None and allow_bearer:
-            pw = self._bearer_password()
-        return pw is not None and password_ok(pw)
-
-    def _reject(self, cors=False):
-        self.send_response(401)
-        if cors:
-            # API route: NO WWW-Authenticate. Safari turns a Basic
-            # challenge on a fetch() into an opaque TypeError, hiding
-            # the real 401 (e.g. wrong password) behind "network/CORS".
-            # A plain JSON 401 + CORS lets the page read the status.
-            body = json.dumps({
-                "error": "authentication required — the API key does "
-                         "not match the web password"}).encode() + b"\n"
-            self._cors_headers()
-            self.send_header("Content-Type", "application/json")
-        else:
-            # Terminal route: keep the challenge so browsers show
-            # their login prompt.
-            body = b"authentication required\n"
-            self.send_header("WWW-Authenticate", 'Basic realm="crousia"')
-            self.send_header("Content-Type", "text/plain")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
 
     def _cors_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -113,11 +112,15 @@ class Handler(BaseHTTPRequestHandler):
                          "Authorization, Content-Type")
 
     # -- reverse proxy (HTTP + websocket upgrade) ---------------------
-    def _proxy(self, upstream, upstream_path, cors=False):
+    def _proxy(self, upstream, upstream_path, cors=False, body_override=None):
         """Returns outcome dict {status, bytes, error} for chain
-        logging — never body, never password."""
-        length = int(self.headers.get("Content-Length") or 0)
-        body = self.rfile.read(length) if length else b""
+        logging — never body."""
+        if body_override is not None:
+            body = body_override
+            length = len(body)
+        else:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(length) if length else b""
         try:
             sock = socket.create_connection(upstream, timeout=10)
         except OSError as e:
@@ -254,6 +257,16 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     # -- routes --------------------------------------------------------
+    def _json(self, code, obj, cors=False):
+        body = (json.dumps(obj) + "\n").encode()
+        self.send_response(code)
+        if cors:
+            self._cors_headers()
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def _handle(self):
         global minute
         path = self.path.split("?", 1)[0]
@@ -262,61 +275,72 @@ class Handler(BaseHTTPRequestHandler):
             minute.web_hits += 1
 
         if path == "/terminal" or path.startswith("/terminal/"):
+            # Open. The sandbox is the guest user + systemd limits,
+            # not a password. Session recorded via pot-shell.
             log.append("web", "terminal_request", {
-                "src": self.client_address[0],
+                "src": visitor_id(self),
                 "upgrade": self.headers.get("Upgrade", "")[:20]})
-            if not self._authorized():
-                return self._reject()
             upstream_path = path[len("/terminal"):] or "/"
             return self._proxy(TERMINAL_UPSTREAM, upstream_path + query)
 
         if path.startswith("/v1/"):
             if self.command == "OPTIONS":
-                log.append("web", "model_request", {
-                    "src": self.client_address[0], "path": path[:120],
-                    "method": "OPTIONS", "authorized": None,
-                    "auth": "preflight"})
                 self.send_response(204)
                 self._cors_headers()
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-            auth = self.headers.get("Authorization", "")
-            scheme = ("bearer" if auth.startswith("Bearer ")
-                      else "basic" if auth.startswith("Basic ")
-                      else "none")
-            authorized = self._authorized(allow_bearer=True)
-            # Auth result in the chain (never the password itself) so
-            # a failing teacher is one `tail chain.jsonl` to diagnose.
+            visitor = visitor_id(self)
             log.append("web", "model_request", {
-                "src": self.client_address[0], "path": path[:120],
-                "method": self.command, "authorized": authorized,
-                "auth": scheme})
-            if not authorized:
-                return self._reject(cors=True)
-            started = time.monotonic()
-            outcome = self._proxy(MODEL_UPSTREAM, self.path, cors=True)
-            # Outcome in the chain (status/bytes/duration/error —
-            # never body or password) so a dead teacher request is
-            # diagnosable from one tail: did the model answer, how
-            # much was relayed, how long did it take, what broke.
-            log.append("web", "model_response", {
-                "path": path[:120], "status": outcome.get("status"),
-                "bytes": outcome.get("bytes"),
-                "duration_ms": round((time.monotonic() - started) * 1000),
-                "error": outcome.get("error")})
-            return
+                "src": visitor, "path": path[:120],
+                "method": self.command})
+            if not rate_ok(visitor):
+                log.append("web", "model_response", {
+                    "path": path[:120], "status": 429, "bytes": 0,
+                    "duration_ms": 0, "error": "rate limited"})
+                return self._json(429, {"error":
+                    "slow down — the little model thinks at typing "
+                    "speed; try again in a few seconds"}, cors=True)
+            if not _model_sem.acquire(blocking=False):
+                log.append("web", "model_response", {
+                    "path": path[:120], "status": 429, "bytes": 0,
+                    "duration_ms": 0, "error": "model busy"})
+                return self._json(429, {"error":
+                    "the model is already thinking for someone; "
+                    "try again in a few seconds"}, cors=True)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length > MODEL_MAX_BODY:
+                    return self._json(413, {"error":
+                        "request too large for the little model"},
+                        cors=True)
+                raw = self.rfile.read(length) if length else b""
+                started = time.monotonic()
+                outcome = self._proxy(MODEL_UPSTREAM, self.path,
+                                      cors=True,
+                                      body_override=clamp_model_body(raw))
+                log.append("web", "model_response", {
+                    "path": path[:120], "status": outcome.get("status"),
+                    "bytes": outcome.get("bytes"),
+                    "duration_ms": round((time.monotonic() - started) * 1000),
+                    "error": outcome.get("error")})
+                return
+            finally:
+                _model_sem.release()
 
         log.append("web", "http_request", {
             "method": self.command, "path": self.path[:200],
-            "src": self.client_address[0],
+            "src": visitor_id(self),
             "ua": self.headers.get("User-Agent", "")[:120]})
         if path == "/chain-head":
             body = (log.head + "\n").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
+        elif path == "/chain-info":
+            return self._json(200, {"head": log.head,
+                                    "records": log.seq})
         else:
-            body = PAGE
+            body = page_bytes()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -329,6 +353,86 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *a):  # chain is the log; no stderr noise
         pass
+
+
+RECORD_KINDS = {"guest_session_start", "guest_session_end",
+                "command", "password_prompt"}
+
+
+def record_socket_server():
+    """Guest pot-shell sends one JSON event per line; this daemon is
+    the only writer guest sessions ever touch. Whitelisted kinds,
+    capped sizes, user forced to "guest" — guest cannot forge
+    Jeremiah, read state, or write the chain file directly."""
+    import socket as _s
+    path = Path(RECORD_SOCKET)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        pass
+    srv = _s.socket(_s.AF_UNIX, _s.SOCK_STREAM)
+    srv.bind(str(path))
+    os.chmod(path, 0o666)  # any local user may *tell* the chain
+    srv.listen(16)
+    while True:
+        conn, _ = srv.accept()
+        threading.Thread(target=_record_conn, args=(conn,),
+                         daemon=True).start()
+
+
+def _record_conn(conn):
+    try:
+        conn.settimeout(30)
+        buf = b""
+        sent = 0
+        while sent < 10000:  # per-session event ceiling
+            chunk = conn.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+            if len(buf) > 262144:
+                break
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                if not line.strip():
+                    continue
+                sent += 1
+                try:
+                    ev = json.loads(line)
+                    kind = ev.get("kind")
+                    data = ev.get("data") or {}
+                    if kind not in RECORD_KINDS or not isinstance(data, dict):
+                        continue
+                    if kind == "command":
+                        text = str(data.get("text", ""))[:500]
+                        iv = data.get("intervals_ms") or []
+                        iv = [float(x) for x in iv[:500]
+                              if isinstance(x, (int, float))]
+                        log.append("guest", "command",
+                                   {"text": text, "intervals_ms": iv})
+                        if text and len(iv) == max(len(text) - 1, 0):
+                            with lock:
+                                stack.observe_typing(text, iv)
+                    elif kind == "password_prompt":
+                        # timing only, never content — hard line
+                        log.append("guest", "password_prompt", {
+                            "keys": int(data.get("keys", 0)),
+                            "duration_ms": float(data.get("duration_ms", 0)),
+                            "intervals_ms": [float(x) for x in
+                                             (data.get("intervals_ms") or [])[:500]
+                                             if isinstance(x, (int, float))]})
+                    else:
+                        log.append("guest", kind, {})
+                except Exception:
+                    continue
+    except OSError:
+        pass
+    finally:
+        try:
+            conn.close()
+        except OSError:
+            pass
 
 
 def auth_watcher():
@@ -363,5 +467,7 @@ if __name__ == "__main__":
     if not os.environ.get("POT_NO_JOURNAL"):
         threading.Thread(target=auth_watcher, daemon=True).start()
     threading.Thread(target=minute_ticker, daemon=True).start()
+    if not os.environ.get("POT_NO_RECORD_SOCKET"):
+        threading.Thread(target=record_socket_server, daemon=True).start()
     port = int(os.environ.get("POT_WEB_PORT", "80"))
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

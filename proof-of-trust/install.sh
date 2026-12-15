@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Proof-of-trust stage 2: web terminal + local Liquid model.
+# Proof-of-trust stage 2, OPEN edition: web terminal + local Liquid
+# model, no password anywhere public. Radical openness is the proof;
+# a guard on the toy would contradict it. Jeremiah's SSH key remains
+# his own door. The public terminal is a sandboxed `guest` user:
+# no sudo, no access to Jeremiah's home / chain state / /etc secrets,
+# CPU+memory+process caps, session timeout, no outbound network —
+# and every keystroke still recorded into the chain, which is the
+# point. The model endpoint is open with rate limits + token caps.
 #
-#   /terminal  ttyd (127.0.0.1:7681) behind pot-web Basic auth,
-#              session runs through the pot-shell recorder
-#   /v1/       llama-server (127.0.0.1:8080) behind pot-web Bearer auth,
-#              LFM2.5-1.2B-Instruct Q4_K_M, native logprobs
-#
-# Idempotent: safe to re-run. The password is prompted here, stored
-# only as a PBKDF2 hash, and never leaves this machine.
+# Idempotent: safe to re-run. Re-running also REMOVES the old web
+# password hash if one exists.
 set -euo pipefail
 
 RAW_BASE="${POT_RAW_BASE:-https://raw.githubusercontent.com/thekingofcrousia/click-neuron/main/proof-of-trust}"
@@ -17,7 +19,6 @@ MODEL_URL="https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/mai
 MODEL_SHA256="b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5"
 LLAMA_TAG="${LLAMA_TAG:-b12900}"
 OPT=/opt/proof-of-trust
-AUTH_FILE=/etc/proof-of-trust/web-auth.json
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 say() { echo "==> $*"; }
@@ -26,31 +27,36 @@ say() { echo "==> $*"; }
 [ "$(id -un)" = "jeremiah" ] || die "run this as jeremiah (not root); it uses sudo where needed"
 sudo -v || die "sudo failed"
 
-# ---- password (prompted, hashed, never stored in plain text) ----
-if [ ! -f "$AUTH_FILE" ] || [ "${1:-}" = "--reset-password" ]; then
-  echo "Choose the web password. It guards BOTH the terminal (which has"
-  echo "passwordless sudo behind it) and the model endpoint. Make it long."
-  read -rsp "Web password: " PW1; echo
-  read -rsp "Again:        " PW2; echo
-  [ "$PW1" = "$PW2" ] || die "passwords do not match"
-  [ "${#PW1}" -ge 12 ] || die "use at least 12 characters"
-  sudo install -d -m 750 -o root -g jeremiah /etc/proof-of-trust
-  PW="$PW1" python3 - <<'PY' | sudo tee "$AUTH_FILE" >/dev/null
-import hashlib, json, os
-salt = os.urandom(16)
-iterations = 600_000
-digest = hashlib.pbkdf2_hmac("sha256", os.environ["PW"].encode(),
-                             salt, iterations)
-print(json.dumps({"salt_hex": salt.hex(), "iterations": iterations,
-                  "hash_hex": digest.hex()}))
-PY
-  sudo chown root:jeremiah "$AUTH_FILE"
-  sudo chmod 640 "$AUTH_FILE"
-  unset PW1 PW2
-  say "password hash written to $AUTH_FILE"
-else
-  say "keeping existing password (re-run with --reset-password to change)"
+# ---- no password. remove the old guard if a previous install made one ----
+if [ -f /etc/proof-of-trust/web-auth.json ]; then
+  sudo rm -f /etc/proof-of-trust/web-auth.json
+  say "removed the old web password hash — the toy is open"
 fi
+
+# ---- guest user: the public terminal's sandbox ----
+if ! id guest >/dev/null 2>&1; then
+  say "creating guest user (locked password, no sudo)"
+  sudo useradd --create-home --shell /bin/bash guest
+fi
+sudo usermod --lock guest
+sudo gpasswd -d guest sudo >/dev/null 2>&1 || true
+sudo gpasswd -d guest adm >/dev/null 2>&1 || true
+# Walls guest cannot read past. Jeremiah's SSH access is untouched.
+sudo chmod 700 /home/jeremiah
+sudo install -d -m 750 -o root -g jeremiah /etc/proof-of-trust
+sudo chmod 750 /var/lib/proof-of-trust 2>/dev/null || true
+sudo chown jeremiah:jeremiah /home/guest
+sudo chmod 755 /home/guest
+# A welcome mat in guest's home (tmpfs overlays it at runtime; this
+# is the on-disk seed for when the unit is stopped).
+sudo tee /home/guest/README.txt >/dev/null <<'EOF'
+welcome to crousia. you are guest on a real machine.
+everything you type here is remembered by the chain --
+keystroke timing and commands, in the open, forever.
+that is the proof of trust: nothing hidden, nothing guarded.
+play nice. the little model lives at crousia.com.
+EOF
+sudo chown guest:guest /home/guest/README.txt
 
 # ---- packages ----
 say "installing build tools (apt)"
@@ -99,29 +105,53 @@ if [ ! -x "$OPT/llama.cpp/build/bin/llama-server" ]; then
 fi
 "$OPT/llama.cpp/build/bin/llama-server" --version || true
 
-# ---- updated pot-web (proxy + auth), with rollback backup ----
-say "installing updated pot-web.py"
-curl -fsSL "$RAW_BASE/pot-web.py" -o /tmp/pot-web.py.new
-python3 -m py_compile /tmp/pot-web.py.new || die "downloaded pot-web.py does not compile"
-if ! cmp -s /tmp/pot-web.py.new "$OPT/pot-web.py"; then
-  sudo cp "$OPT/pot-web.py" "$OPT/pot-web.py.bak-$(date +%Y%m%d%H%M%S)"
-  sudo install -m 644 -o root -g root /tmp/pot-web.py.new "$OPT/pot-web.py"
-fi
+# ---- updated pot-web + pot-shell + front page, with rollback ----
+for f in pot-web.py pot-shell.py mysterious.html; do
+  say "installing $f"
+  curl -fsSL "$RAW_BASE/$f" -o "/tmp/$f.new"
+  case "$f" in *.py) python3 -m py_compile "/tmp/$f.new" \
+    || die "downloaded $f does not compile";; esac
+  if ! cmp -s "/tmp/$f.new" "$OPT/$f" 2>/dev/null; then
+    [ -f "$OPT/$f" ] && sudo cp "$OPT/$f" "$OPT/$f.bak-$(date +%Y%m%d%H%M%S)"
+    sudo install -m 644 -o root -g root "/tmp/$f.new" "$OPT/$f"
+  fi
+done
+sudo chmod 755 "$OPT/pot-shell.py"
 
 # ---- systemd units ----
 say "writing systemd units"
 sudo tee /etc/systemd/system/pot-terminal.service >/dev/null <<EOF
 [Unit]
-Description=Proof-of-trust web terminal (ttyd, localhost only)
-After=network.target
+Description=Proof-of-trust OPEN web terminal (ttyd as guest, localhost only)
+After=network.target pot-web.service
 
 [Service]
-User=jeremiah
-ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 2 /usr/bin/python3 $OPT/pot-shell.py
+User=guest
+Group=guest
+Environment=POT_GUEST=1
+Environment=POT_SESSION_TIMEOUT=600
+Environment=POT_IDLE_TIMEOUT=180
+ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 4 /usr/bin/python3 $OPT/pot-shell.py
 Restart=on-failure
 RestartSec=3
+# Sandbox: guest plays in a small room. No sudo (not in the group),
+# no Jeremiah home / chain state / /etc secrets, ephemeral home,
+# no outbound network, hard resource ceilings.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/guest
+TemporaryFileSystem=/home/guest:size=256M,mode=1777
+InaccessiblePaths=/home/jeremiah /var/lib/proof-of-trust /etc/proof-of-trust
+ReadWritePaths=/home/guest -/run/proof-of-trust
+IPAddressAllow=localhost
+IPAddressDeny=any
 MemoryMax=512M
 CPUQuota=50%
+TasksMax=64
+LimitNPROC=128
+LimitFSIZE=64M
 
 [Install]
 WantedBy=multi-user.target
@@ -146,8 +176,8 @@ WantedBy=multi-user.target
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl enable --now pot-terminal.service pot-llama.service
-sudo systemctl restart pot-web.service
+sudo systemctl enable pot-terminal.service pot-llama.service
+sudo systemctl restart pot-web.service pot-terminal.service pot-llama.service
 
 # ---- verify, loudly ----
 say "verifying"
@@ -161,29 +191,41 @@ curl -fsS http://127.0.0.1:7681/ >/dev/null \
 curl -fsS http://127.0.0.1/chain-head >/dev/null \
   || die "pot-web not answering; check: journalctl -u pot-web -n 50"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/terminal)
-[ "$code" = 401 ] || die "expected 401 without password on /terminal, got $code"
+[ "$code" = 200 ] || die "expected open 200 on /terminal, got $code"
 code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/v1/models)
-[ "$code" = 401 ] || die "expected 401 without key on /v1/models, got $code"
+[ "$code" = 200 ] || die "expected open 200 on /v1/models, got $code"
+curl -fsS http://127.0.0.1/chain-info >/dev/null \
+  || die "/chain-info not answering"
+# guest really cannot read the walls:
+if sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl; then
+  die "guest can read chain state — sandbox wall failed"
+fi
+if sudo -u guest test -r /home/jeremiah; then
+  die "guest can read /home/jeremiah — sandbox wall failed"
+fi
 
 cat <<'DONE'
 
-All up. From any device:
+All up, and open. No password anywhere. From your phone:
+
+  https://crousia.com
+             talk to the little model right on the page (its words
+             are underlined by how sure it was), watch the chain
+             count its memories, tap through to the terminal.
 
   Terminal   https://crousia.com/terminal
-             user: jeremiah   password: the one you just set
-             (session runs through the recorder, same as SSH)
+             straight into a shell as guest — no login. Sandboxed:
+             no sudo, cannot read your home, the chain state, or
+             /etc/proof-of-trust; 10-minute sessions, small CPU/
+             memory/process caps, no outbound network, home wipes
+             on restart. Every keystroke is recorded into the
+             chain through pot-shell. That recording is the point.
 
   Model      https://crousia.com/v1/chat/completions
-             teacher.html -> Custom preset:
-               Endpoint: https://crousia.com/v1/chat/completions
-               Model:    LFM2.5-1.2B-Instruct-Q4_K_M
-               API key:  the same web password
-             Logprobs are native here — the confidence gate will be ON.
+             open, rate-limited, max_tokens capped server-side.
+             teacher.html -> Crousia preset, API key left EMPTY.
+             Logprobs native — confidence gate ON.
 
-Footprint: model 731 MB on disk, ~1.5-2 GB RAM, capped at 4 GB /
-1.5 cores so the recorder keeps its share. Expect single-digit to
-low-teens tokens/sec on this CPU — faster than your typing tempo,
-which is what the drip needs.
-
-Change the password later: re-run this script with --reset-password.
+Your SSH key door is unchanged. The toy itself is unguarded,
+because openness is the proof.
 DONE

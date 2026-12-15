@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>crousia</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:#0b0b0f;color:#d8d3c3}
+  #page{position:fixed;inset:0;width:100%;height:100%;
+    padding:max(28px,env(safe-area-inset-top)) 22px 48px;
+    background:transparent;border:0;outline:0;resize:none;
+    color:#d8d3c3;caret-color:#d8d3c3;
+    font-family:Georgia,serif;font-size:20px;line-height:1.65}
+  #page::placeholder{color:#3d3a33}
+  #head{position:fixed;left:0;right:0;bottom:max(10px,env(safe-area-inset-bottom));
+    text-align:center;font-family:ui-monospace,monospace;
+    font-size:10px;letter-spacing:.08em;color:#37342c;pointer-events:none}
+</style>
+</head>
+<body>
+<textarea id="page" placeholder="…" autocomplete="off"
+  autocapitalize="sentences" spellcheck="false" aria-label="crousia"></textarea>
+<div id="head"></div>
+<script>
+  /* The whole site: you write, it watches your tempo, and in a real
+     pause it completes — only where its confidence earns it,
+     stopping where it doesn't know. Nothing explained. */
+  var page = document.getElementById('page');
+  var intervals = [], lastKeyAt = 0, lastUserAt = 0;
+  var buffer = [], dripTimer = null, fetching = false;
+  var invited = false, holdUntilUserChars = 0, userChars = 0;
+  var machineTail = 0; // chars at end of document the machine wrote
+
+  function median(a){
+    if (!a.length) return 140;
+    var b = a.slice().sort(function(x,y){return x-y;});
+    return b[Math.floor(b.length/2)];
+  }
+  function tempo(){ return Math.max(40, Math.min(280, median(intervals))); }
+  function pauseNeeded(){ return Math.max(1100, tempo() * 7); }
+
+  function stopDrip(){ if (dripTimer){ clearTimeout(dripTimer); dripTimer = null; } }
+
+  function drip(){
+    stopDrip();
+    if (!buffer.length) return;
+    if (Date.now() - lastUserAt < pauseNeeded()) { schedule(); return; }
+    var ch = buffer.shift();
+    page.value += ch; machineTail++;
+    page.scrollTop = page.scrollHeight;
+    if (buffer.length) dripTimer = setTimeout(drip, tempo());
+  }
+  function schedule(){
+    stopDrip();
+    if (buffer.length) dripTimer = setTimeout(drip, pauseNeeded() -
+      (Date.now() - lastUserAt));
+  }
+
+  function ask(){
+    if (fetching || buffer.length || !invited) return;
+    if (userChars < holdUntilUserChars) return;
+    var text = page.value;
+    if (text.trim().length < 8) return;
+    invited = false; fetching = true;
+    fetch('/v1/chat/completions', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({
+        model:'LFM2.5-1.2B-Instruct-Q4_K_M',
+        messages:[
+          {role:'system', content:'Continue the writer\'s text exactly where it stops. Output only the continuation: no preamble, no explanation, no quotation marks, no restarting the sentence. Match the writer\'s register and rhythm. A few sentences at most.'},
+          {role:'user', content:'Continue this exactly where it stops. Output only the continuation.\n\n---\n' + text.slice(-1200)}],
+        temperature:0.7, max_tokens:80, logprobs:true, top_logprobs:3})
+    }).then(function(r){ return r.ok ? r.json() : null; })
+      .then(function(j){
+        fetching = false;
+        if (!j || !j.choices || !j.choices[0]) return;
+        var choice = j.choices[0],
+            toks = choice.logprobs && choice.logprobs.content;
+        var out = '';
+        if (toks && toks.length) {
+          for (var i = 0; i < toks.length; i++) {
+            if (Math.exp(toks[i].logprob) < 0.5) break; // doesn't know: stop
+            out += toks[i].token;
+          }
+        } else {
+          out = (choice.message && choice.message.content) || '';
+        }
+        if (!out) return;               // honest silence
+        if (page.value !== text) return; // you wrote meanwhile; yours wins
+        buffer = out.split('');
+        schedule();
+      }).catch(function(){ fetching = false; });
+  }
+
+  page.addEventListener('keydown', function(e){
+    var now = Date.now();
+    if (lastKeyAt && now - lastKeyAt < 3000) {
+      intervals.push(now - lastKeyAt);
+      if (intervals.length > 60) intervals.shift();
+    }
+    lastKeyAt = now; lastUserAt = now;
+    stopDrip();
+    if (e.key && e.key.length === 1) {
+      userChars++; invited = true;
+      if (buffer.length && buffer[0] === e.key) buffer.shift(); // merge, never double
+      machineTail = 0;
+    } else if (e.key === 'Backspace') {
+      if (machineTail > 0) {          // erasing its words: it backs off
+        buffer = []; machineTail--;
+        holdUntilUserChars = userChars + 40;
+        invited = false;
+      }
+    } else if (e.key === 'Enter') {
+      userChars++; invited = true; machineTail = 0;
+    }
+  });
+  page.addEventListener('input', function(){
+    lastUserAt = Date.now();
+    setTimeout(function(){
+      if (Date.now() - lastUserAt >= pauseNeeded()) ask();
+    }, pauseNeeded() + 50);
+  });
+  page.focus();
+  fetch('/chain-info').then(function(r){ return r.json(); })
+    .then(function(j){
+      document.getElementById('head').textContent =
+        j.records + ' · ' + j.head.slice(0, 16);
+    }).catch(function(){});
+</script>
+</body></html>

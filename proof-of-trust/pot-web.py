@@ -7,6 +7,9 @@ is unguarded, because a guard would contradict the proof.
   /terminal/*  ttyd on 127.0.0.1:7681, sandboxed `guest` user,
                recorded through pot-shell into the chain
   /v1/*        llama-server on 127.0.0.1:8080, open, CORS,
+  /completion  raw llama.cpp completion (no chat template — the
+               front page continues the writer's document), same
+               open limits,
                rate-limited + token-capped so one visitor cannot
                pin the CPU forever; requests enter the chain
   /chain-head  hash-chain head (text)
@@ -93,10 +96,18 @@ def clamp_model_body(raw):
         if not isinstance(obj, dict):
             return raw
         mt = obj.get("max_tokens")
-        if not isinstance(mt, int) or mt <= 0 or mt > MODEL_MAX_TOKENS:
+        if "n_predict" not in obj and (
+                not isinstance(mt, int) or mt <= 0
+                or mt > MODEL_MAX_TOKENS):
             obj["max_tokens"] = MODEL_MAX_TOKENS
         if isinstance(obj.get("top_logprobs"), int):
             obj["top_logprobs"] = max(0, min(5, obj["top_logprobs"]))
+        # Raw /completion shape: n_predict / n_probs, same ceilings.
+        npred = obj.get("n_predict")
+        if isinstance(npred, int) and (npred <= 0 or npred > MODEL_MAX_TOKENS):
+            obj["n_predict"] = MODEL_MAX_TOKENS
+        if isinstance(obj.get("n_probs"), int):
+            obj["n_probs"] = max(0, min(5, obj["n_probs"]))
         return json.dumps(obj).encode()
     except Exception:
         return raw
@@ -283,7 +294,7 @@ class Handler(BaseHTTPRequestHandler):
             upstream_path = path[len("/terminal"):] or "/"
             return self._proxy(TERMINAL_UPSTREAM, upstream_path + query)
 
-        if path.startswith("/v1/"):
+        if path.startswith("/v1/") or path == "/completion":
             if self.command == "OPTIONS":
                 self.send_response(204)
                 self._cors_headers()

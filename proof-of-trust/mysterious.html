@@ -58,35 +58,58 @@
       (Date.now() - lastUserAt));
   }
 
+  /* Raw completion, no chat template, no instruction wrapper: the
+     prompt is the writer's own text and the model simply continues
+     the document. (Chat framing made the small instruct model echo
+     the writer back instead of continuing.) */
+  function stripEcho(out, text){
+    // Defensive: if the model parrots the tail of the document,
+    // drop the echoed prefix — longest suffix of text that begins out.
+    var max = Math.min(out.length, text.length);
+    for (var n = max; n >= 8; n--) {
+      if (out.slice(0, n) === text.slice(text.length - n))
+        return out.slice(n);
+    }
+    return out;
+  }
+  function gatedContinuation(j, text){
+    if (!j) return '';
+    var toks = j.completion_probabilities || j.probs, out = '';
+    if (toks && toks.length) {
+      for (var i = 0; i < toks.length; i++) {
+        var lp = (typeof toks[i].logprob === 'number') ? toks[i].logprob
+               : (typeof toks[i].prob === 'number' && toks[i].prob > 0)
+                 ? Math.log(toks[i].prob) : null;
+        if (lp === null || Math.exp(lp) < 0.5) break; // doesn't know: stop
+        out += toks[i].token || toks[i].content || '';
+      }
+    } else {
+      out = j.content || '';
+    }
+    // Raw instruct models may emit their own end markers; the page
+    // is a document, not a chat — cut there.
+    var cut = out.search(/<\|[^|]*\|>/);
+    if (cut >= 0) out = out.slice(0, cut);
+    return stripEcho(out, text);
+  }
+
   function ask(){
     if (fetching || buffer.length || !invited) return;
     if (userChars < holdUntilUserChars) return;
     var text = page.value;
     if (text.trim().length < 8) return;
     invited = false; fetching = true;
-    fetch('/v1/chat/completions', {
+    fetch('/completion', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({
-        model:'LFM2.5-1.2B-Instruct-Q4_K_M',
-        messages:[
-          {role:'system', content:'Continue the writer\'s text exactly where it stops. Output only the continuation: no preamble, no explanation, no quotation marks, no restarting the sentence. Match the writer\'s register and rhythm. A few sentences at most.'},
-          {role:'user', content:'Continue this exactly where it stops. Output only the continuation.\n\n---\n' + text.slice(-1200)}],
-        temperature:0.7, max_tokens:80, logprobs:true, top_logprobs:3})
+        prompt: text.slice(-1200),
+        n_predict: 80, n_probs: 3, temperature: 0.7,
+        post_sampling_probs: false, cache_prompt: true,
+        stop: ['<|im_end|>', '<|endoftext|>']})
     }).then(function(r){ return r.ok ? r.json() : null; })
       .then(function(j){
         fetching = false;
-        if (!j || !j.choices || !j.choices[0]) return;
-        var choice = j.choices[0],
-            toks = choice.logprobs && choice.logprobs.content;
-        var out = '';
-        if (toks && toks.length) {
-          for (var i = 0; i < toks.length; i++) {
-            if (Math.exp(toks[i].logprob) < 0.5) break; // doesn't know: stop
-            out += toks[i].token;
-          }
-        } else {
-          out = (choice.message && choice.message.content) || '';
-        }
+        var out = gatedContinuation(j, text);
         if (!out) return;               // honest silence
         if (page.value !== text) return; // you wrote meanwhile; yours wins
         buffer = out.split('');

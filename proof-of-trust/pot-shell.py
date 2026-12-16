@@ -79,12 +79,82 @@ def secret_mode(fd: int) -> bool:
 # typed commands, output — every symbol on the page is the model's
 # context, raw completion, no chat template, no tool calls. In a
 # real pause it continues the stream by typing at human tempo.
-# Confidence gate is the mysterious page's hysteresis gate, plus
-# THE NEWLINE GATE: a model newline only executes if confidence at
-# that newline clears a higher bar; below it, the command sits
-# typed-but-unexecuted for the human's own Enter, or erasure.
-GATE = {"window": 5, "start_avg": 0.25, "floor": 0.10,
-        "hard_floor": 0.02, "newline_bar": 0.50}
+# Confidence gate is ENTROPY-BASED (Jeremiah, 2026-12-15: "is the
+# system entropy based yet?" — now yes). Top-token probability alone
+# cannot tell these apart:
+#   "the" 40% / "a" 35% / "this" 20%  — knows it's an article,
+#       fork between near-equals. That is not ignorance. WRITE.
+#   "the" 40% / then 500 tokens at 0.1% — genuinely lost about
+#       everything else. PAUSE.
+# So each token is scored from its whole top-k distribution:
+#   entropy  H = -sum(p_i log2 p_i) over top-k, tail mass as one
+#            extra outcome (a lower bound; the tail is really many
+#            small outcomes, which only raises H — tail mass is
+#            therefore also charged separately below).
+#   margin   p1 - p2: a clear winner vs a coin flip.
+#   tail     1 - sum(top-k): probability mass the model spread
+#            over everything we cannot even see. Heavy tail = lost.
+#   score    certainty in [0,1]: concentrated mass, discounted by
+#            normalized entropy. Concentrated-but-forked (article
+#            case) scores ~0.26 and writes; flat-tail scores <0.15
+#            and pauses; a decided token scores >0.5.
+# THE NEWLINE GATE: a model newline only executes if the newline's
+# distribution is decided (score + margin), not merely if the
+# sampled newline token was probable; below the bar the command
+# sits typed-but-unexecuted for the human's own Enter, or erasure.
+# Temperature is 0 when asking: the typed token IS the top token,
+# so the distribution we gate on is the distribution we act on.
+# No random distribution. (Jeremiah, 2026-12-13.)
+GATE = {"window": 5, "start_avg": 0.20, "floor": 0.10,
+        "hard_floor": 0.02, "newline_bar": 0.50,
+        "newline_score": 0.30, "tail_max": 0.65}
+
+
+def distribution_metrics(t):
+    """One completion_probabilities entry -> entropy/margin/tail/
+    score. Falls back to plain probability when the server sent no
+    top_logprobs (old shape / tests): score = p, entropy unknown."""
+    lp = t.get("logprob")
+    p_sampled = math.exp(lp) if isinstance(lp, (int, float)) else None
+    tops = []
+    for e in t.get("top_logprobs") or []:
+        elp = e.get("logprob") if isinstance(e, dict) else None
+        if isinstance(elp, (int, float)):
+            tops.append(math.exp(elp))
+    tops.sort(reverse=True)
+    if not tops:
+        return {"p1": p_sampled, "p2": None, "margin": None,
+                "entropy": None, "tail": None,
+                "score": p_sampled}
+    mass = min(sum(tops), 1.0)
+    tail = max(0.0, 1.0 - mass)
+    # Entropy in nats. The unseen tail is NOT one outcome: it is
+    # spread over the rest of the vocabulary, and that spread is
+    # exactly the lostness. Charge it as tail mass spread over
+    # ~32k unseen tokens: -tail * ln(tail / 32768). A 5% tail adds
+    # ~0.67 nats; a 57% tail adds ~6.2. Article fork (40/35/20)
+    # lands H~1.75; flat tail (40% + dust) H~6.8; decided H~0.6.
+    h_nat = -sum(p * math.log(p) for p in tops if p > 0)
+    if tail > 1e-9:
+        h_nat += -tail * math.log(tail / 32768)
+    entropy = h_nat / math.log(2)  # bits, for the chain log
+    # The sampled token must itself be believable: at temperature 0
+    # it is p1; if a server ever samples past the gate, a token the
+    # model itself ranks near-zero never types, however decided the
+    # distribution was about something else.
+    believable = 1.0
+    if p_sampled is not None and tops[0] > 0:
+        believable = min(1.0, p_sampled / tops[0] * 2)
+    # exp(-H/2): article fork ~0.40 (writes), flat tail ~0.01
+    # (pauses), decided token ~0.7. Effective options = exp(H).
+    score = mass * math.exp(-h_nat / 2) * believable
+    # Heavy unseen tail is lostness the entropy lower bound hides.
+    if tail > GATE["tail_max"]:
+        score = min(score, 0.05)
+    return {"p1": tops[0], "p2": tops[1] if len(tops) > 1 else 0.0,
+            "margin": tops[0] - (tops[1] if len(tops) > 1 else 0.0),
+            "entropy": round(entropy, 3), "tail": round(tail, 3),
+            "score": score}
 
 # Control keys are their own tokens, distinct from literal text:
 # the model outputs <CTRL-C> to mean the key, and ^ stays a caret.
@@ -282,66 +352,85 @@ def rescue_keys(command: str):
         return b"\x02d" if cmd == "tmux" else b"\x01d"
     return b"\x03q"
 
+def _newline_decided(metrics, prob):
+    """Execution bar at the newline, entropy-based: the newline's
+    distribution must be decided (score), or the newline itself
+    overwhelmingly probable. A forked-but-concentrated distribution
+    (newline 40%, semicolon 35%) does NOT execute — that fork is
+    exactly the human's call."""
+    if prob is None:
+        return False
+    if prob >= GATE["newline_bar"]:
+        return True
+    score = metrics.get("score")
+    margin = metrics.get("margin")
+    return bool(score is not None and score >= GATE["newline_score"]
+                and margin is not None and margin >= 0.15
+                and prob >= 0.30)
+
+
 def gate_tokens(toks):
-    """toks: [{token, logprob}] -> (text_to_type, execute, newline_prob).
-    Hysteresis gate; stops before first newline/<ENTER>, whose
-    probability decides execution separately. Key tokens
-    (<CTRL-C> etc.) are content, gated like any other token;
-    literal ^ is just a caret."""
+    """toks: completion_probabilities entries ->
+    (text_to_type, execute, newline_prob). Entropy gate: each unit
+    carries its distribution score (see distribution_metrics).
+    Stops before first newline/<ENTER>, whose distribution decides
+    execution separately. Key tokens are content, gated like any
+    other token; literal ^ is just a caret."""
     def prob(t):
         lp = t.get("logprob")
         return math.exp(lp) if isinstance(lp, (int, float)) else None
-    # Flatten model tokens into units: key tokens whole, text as-is.
-    units = []  # (text, prob)
+    units = []  # (text, prob, metrics)
     for t in toks:
-        tok, pr = t.get("token") or "", prob(t)
+        tok, pr, met = t.get("token") or "", prob(t), distribution_metrics(t)
         pos = 0
         for m in KEY_TOKEN.finditer(tok):
             if m.start() > pos:
-                units.append((tok[pos:m.start()], pr))
-            units.append((m.group(0), pr))
+                units.append((tok[pos:m.start()], pr, met))
+            units.append((m.group(0), pr, met))
             pos = m.end()
         if pos < len(tok):
-            units.append((tok[pos:], pr))
+            units.append((tok[pos:], pr, met))
     # Enter alone is a real thought — confirming nano's save
-    # filename prompt is exactly that. Confident Enter types.
-    for tok, pr in units:
+    # filename prompt is exactly that. Decided Enter types.
+    for tok, pr, met in units:
         if tok.strip() == "" and "\n" not in tok:
             continue
-        if ("\n" in tok or tok == "<ENTER>") and pr is not None \
-                and pr >= GATE["newline_bar"]:
+        if ("\n" in tok or tok == "<ENTER>") \
+                and _newline_decided(met, pr):
             return "<ENTER>", False, pr
         break
     first = []
-    for tok, pr in units:
+    for tok, pr, met in units:
         if tok.strip() == "" and "\n" not in tok:
             continue
         if "\n" in tok or tok == "<ENTER>":
             break
-        if pr is None:
+        if met["score"] is None:
             break
-        first.append(pr)
+        first.append(met["score"])
         if len(first) >= GATE["window"]:
             break
     if not first or sum(first) / len(first) < GATE["start_avg"]:
         return "", False, None
     out, seen = "", 0
-    for tok, pr in units:
+    for tok, pr, met in units:
         if "\n" in tok or tok == "<ENTER>":
             before = tok.split("\n")[0] if tok != "<ENTER>" else ""
             if before and pr is not None and pr >= GATE["hard_floor"]:
                 out += before
-            # Editors execute too. Confidence at the newline is
+            # Editors execute too. Decidedness at the newline is
             # the only brake; rescue is for true stuck, later.
             execute = bool(KEY_TOKEN.sub("", out).strip()) \
-                and pr is not None and pr >= GATE["newline_bar"]
+                and _newline_decided(met, pr)
             return out, execute, pr
         if tok.strip() == "" and key_bytes(tok) is None:
             out += tok
             continue
         if pr is None or pr < GATE["hard_floor"]:
             break
-        if seen >= GATE["window"] and pr < GATE["floor"]:
+        if met["score"] is None or met["score"] < GATE["hard_floor"]:
+            break
+        if seen >= GATE["window"] and met["score"] < GATE["floor"]:
             break
         out += tok
         seen += 1
@@ -350,33 +439,53 @@ def gate_tokens(toks):
     return out, False, None
 
 def gate_diag(toks):
-    """First-window average confidence — why the gate said no."""
-    probs = []
+    """Why the gate said yes/no, in entropy terms — chain-visible."""
+    probs, scores, entropies, margins, tails = [], [], [], [], []
     for t in toks:
         tok = t.get("token") or ""
         if tok.strip() == "" and "\n" not in tok:
             continue
         if "\n" in tok:
             break
-        lp = t.get("logprob")
-        if not isinstance(lp, (int, float)):
+        met = distribution_metrics(t)
+        if met["score"] is None:
             break
-        probs.append(round(math.exp(lp), 3))
-        if len(probs) >= GATE["window"]:
+        lp = t.get("logprob")
+        probs.append(round(math.exp(lp), 3)
+                     if isinstance(lp, (int, float)) else None)
+        scores.append(round(met["score"], 3))
+        if met["entropy"] is not None:
+            entropies.append(met["entropy"])
+        if met["margin"] is not None:
+            margins.append(round(met["margin"], 3))
+        if met["tail"] is not None:
+            tails.append(met["tail"])
+        if len(scores) >= GATE["window"]:
             break
     return {"first_probs": probs,
-            "window_avg": round(sum(probs) / len(probs), 3) if probs else None,
+            "window_avg": round(sum(scores) / len(scores), 3)
+            if scores else None,
+            "entropy_avg": round(sum(entropies) / len(entropies), 3)
+            if entropies else None,
+            "margin_avg": round(sum(margins) / len(margins), 3)
+            if margins else None,
+            "tail_avg": round(sum(tails) / len(tails), 3)
+            if tails else None,
             "tokens": len(toks)}
+
+def _ask_body(transcript: str):
+    # n_probs 10: entropy needs the distribution, not just top-3.
+    # Temperature 0: typed token = top token, gate and act agree.
+    return json.dumps({
+        "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 10,
+        "temperature": 0, "post_sampling_probs": False,
+        "cache_prompt": True, "id_slot": 0,
+        "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
 
 def ask_model_diag(transcript: str):
     """ask_model + diagnostics, so silence is never unexplained."""
-    body = json.dumps({
-        "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 3,
-        "temperature": 0.5, "post_sampling_probs": False,
-        "cache_prompt": True, "id_slot": 0,
-        "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
     req = urllib.request.Request(
-        "http://127.0.0.1:8080/completion", data=body,
+        "http://127.0.0.1:8080/completion", data=_ask_body(transcript),
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         j = json.load(r)
@@ -390,13 +499,8 @@ def ask_model_diag(transcript: str):
     return text, execute, nprob, diag
 
 def ask_model(transcript: str):
-    body = json.dumps({
-        "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 3,
-        "temperature": 0.5, "post_sampling_probs": False,
-        "cache_prompt": True, "id_slot": 0,
-        "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
     req = urllib.request.Request(
-        "http://127.0.0.1:8080/completion", data=body,
+        "http://127.0.0.1:8080/completion", data=_ask_body(transcript),
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
         j = json.load(r)

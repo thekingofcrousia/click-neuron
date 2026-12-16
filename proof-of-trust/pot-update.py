@@ -50,12 +50,14 @@ FILES = ["install.sh", "pot-web.py", "pot-shell.py",
          "mysterious.html", "pot-update.py"]
 EXECUTABLE = {"pot-shell.py", "pot-session.py",
               "pot-attach.py", "pot-update.py"}
-# file -> service to restart when only that file changed
+# file -> service to restart when only that file changed.
+# pot-attach.py: NO restart — ttyd spawns it per browser, new
+# clients get new code, and restarting ttyd kills every open
+# websocket ("hit return to reconnect", 2026-12-15).
+# mysterious.html: NO restart — pot-web reads it per request.
 RESTARTS = {"pot-web.py": "pot-web.service",
-            "mysterious.html": "pot-web.service",
             "pot-shell.py": "pot-session.service",
-            "pot-session.py": "pot-session.service",
-            "pot-attach.py": "pot-terminal.service"}
+            "pot-session.py": "pot-session.service"}
 MAX_ATTEMPTS = 3
 
 

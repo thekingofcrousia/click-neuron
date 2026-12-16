@@ -254,20 +254,41 @@ class Handler(BaseHTTPRequestHandler):
         return {"status": status, "bytes": relayed, "error": error}
 
     def _relay_websocket(self, sock):
+        # The browser's one window into the machine. Never kill it
+        # for idleness: the old 300s select timeout closed quiet
+        # terminals, and ttyd answered "hit return to reconnect"
+        # (2026-12-15). TCP keepalive + ttyd's own ping frames keep
+        # Cloudflare's idle timers fed; we relay until a side truly
+        # closes, and log why in the chain.
         client = self.connection
+        for s_ in (client, sock):
+            try:
+                s_.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+                s_.settimeout(None)
+            except OSError:
+                pass
         sockets = [client, sock]
+        reason = "unknown"
         try:
             while True:
-                readable, _, _ = select.select(sockets, [], [], 300)
+                readable, _, _ = select.select(sockets, [], [], 60)
                 if not readable:
-                    break
+                    continue  # idle is not dead; keep waiting
                 for src in readable:
                     data = src.recv(65536)
                     if not data:
+                        reason = ("ttyd_closed" if src is sock
+                                  else "browser_closed")
                         return
                     (sock if src is client else client).sendall(data)
-        except OSError:
-            pass
+        except OSError as e:
+            reason = f"relay_error: {e}"[:120]
+        finally:
+            try:
+                log.append("web", "terminal_close",
+                           {"reason": reason})
+            except Exception:
+                pass
 
     # -- routes --------------------------------------------------------
     def _json(self, code, obj, cors=False):
@@ -501,6 +522,15 @@ def _record_conn(conn):
                             "first_probs": [float(x) for x in
                                             (data.get("first_probs") or [])[:5]
                                             if isinstance(x, (int, float))],
+                            "entropy_avg": data.get("entropy_avg")
+                            if isinstance(data.get("entropy_avg"),
+                                          (int, float)) else None,
+                            "margin_avg": data.get("margin_avg")
+                            if isinstance(data.get("margin_avg"),
+                                          (int, float)) else None,
+                            "tail_avg": data.get("tail_avg")
+                            if isinstance(data.get("tail_avg"),
+                                          (int, float)) else None,
                             "tokens": int(data.get("tokens", 0))
                             if isinstance(data.get("tokens"), (int, float))
                             else 0,

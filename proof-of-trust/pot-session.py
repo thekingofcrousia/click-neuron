@@ -76,6 +76,7 @@ class Machine:
         self.scrollback = bytearray()
         self.transcript = bytearray()
         self.clients = {}          # sock -> bytearray pending first line
+        self.outbuf = {}           # sock -> bytearray unsent screen bytes
         self.line = []             # [(char, origin)]
         self.intervals = []
         self.last_t = None
@@ -84,6 +85,9 @@ class Machine:
         self.hold_until_at = 0.0
         self.watch_cooldown_until = 0.0
         self.last_watch_hash = None
+        self.last_watch_at = 0.0
+        self.alt_tail = b""       # split escape-sequence carry-over
+        self.machine_line_at = 0.0
         self.machine_queue = []
         self.machine_execute = False
         self.machine_newline_prob = None
@@ -170,19 +174,39 @@ class Machine:
         return pid, master
 
     def _broadcast(self, data: bytes):
-        dead = []
+        # Client sockets are NONBLOCKING. sendall() on one raises
+        # BlockingIOError once the kernel buffer fills — with a
+        # 256KB scrollback replay that dropped the client, attach
+        # reconnected, replayed, dropped again: the "hit return to
+        # reconnect" loop (2026-12-15). Queue per client and flush
+        # when writable instead; a slow browser lags, never dies.
         for c in list(self.clients):
             if self.clients[c] is not None:
                 continue  # still handshaking; gets scrollback after
-            try:
-                c.sendall(data)
-            except OSError:
-                dead.append(c)
-        for c in dead:
-            self._drop(c)
+            buf = self.outbuf.setdefault(c, bytearray())
+            buf.extend(data)
+            if len(buf) > 4 * SCROLLBACK_CAP:
+                del buf[:-SCROLLBACK_CAP]  # hopelessly behind: resync
+        self._flush_clients()
+
+    def _flush_clients(self):
+        for c in list(self.outbuf):
+            buf = self.outbuf[c]
+            while buf:
+                try:
+                    n = c.send(buf)
+                except (BlockingIOError, InterruptedError):
+                    break
+                except OSError:
+                    self._drop(c)
+                    break
+                if n <= 0:
+                    break
+                del buf[:n]
 
     def _drop(self, c):
         self.clients.pop(c, None)
+        self.outbuf.pop(c, None)
         try:
             c.close()
         except OSError:
@@ -275,7 +299,12 @@ class Machine:
     def _on_output(self, data: bytes):
         """Shell output: persist, broadcast, track full-screen apps."""
         was_alt = self.alt_screen
-        self.alt_screen = ps.alt_screen_after(data, self.alt_screen)
+        # Escape sequences can split across PTY reads; carry a tail
+        # so a split alt-enter/exit is never missed (stuck alt state
+        # silenced/misrouted the watcher).
+        self.alt_screen = ps.alt_screen_after(
+            self.alt_tail + data, self.alt_screen)
+        self.alt_tail = data[-16:]
         now = time.monotonic()
         if self.alt_screen and not was_alt:
             cmd, origin, at, by = self.last_command
@@ -396,7 +425,8 @@ class Machine:
         self.rescue_tick(now)
         if self.password_prompt_at \
                 and now - self.password_prompt_at >= self.password_rescue \
-                and now - self.human_input_at >= self.password_rescue:
+                and now - self.human_input_at >= self.password_rescue \
+                and now - getattr(self, "password_rescue_at", 0) >= 5:
             # Nobody is coming with a password guest doesn't have.
             try:
                 os.write(self.master, b"\x03")
@@ -404,7 +434,9 @@ class Machine:
                 pass
             self.log.append("guest", "machine_watch", {
                 "decision": "password_prompt_rescue"})
-            self.password_prompt_at = 0.0
+            # Keep the prompt state until output proves it cleared;
+            # retry Ctrl-C every 5s rather than once-and-stuck.
+            self.password_rescue_at = now
             self.last_input = now
         if self.fetch_result.get("value") is not None and self.fetching.is_set():
             text, execute, nprob, diag = self.fetch_result.pop("value")
@@ -450,6 +482,8 @@ class Machine:
                     elif ch in ("<CTRL-C>", "<CTRL-U>"):
                         self.line = []
                 elif ch >= " " and not self.alt_screen:
+                    if not any(o == "machine" for _, o in self.line):
+                        self.machine_line_at = now
                     self.line.append((ch, "machine"))
                 self.next_machine_at = now + 0.09
                 if not self.machine_queue:
@@ -469,20 +503,26 @@ class Machine:
                    or now >= self.hold_until_at)
               and now - self.last_input >= self.pause_needed
               and now - self.last_output >= 0.3
-              and not any(o == "machine" for _, o in self.line)
+              and (not any(o == "machine" for _, o in self.line)
+                   or now - self.machine_line_at > 30)
               and len(self.transcript) > 20):
             text = ps.clean_transcript(bytes(self.transcript))
             digest = hashlib.sha256(text[-2000:].encode()).hexdigest()
-            if digest == self.last_watch_hash:
+            if digest == self.last_watch_hash \
+                    and now - self.last_watch_at < 30:
+                # Same transcript, gate just said no: wait, but not
+                # forever — this guard once silenced the model
+                # permanently when nothing else changed the screen.
                 self.watch_cooldown_until = now + 2
                 return
             self.last_watch_hash = digest
+            self.last_watch_at = now
             self.fetching.set()
             self.fetch_result.clear()
+            self.fetch_invited_at = now  # human typing after this wins
             threading.Thread(
                 target=self._fetch_worker, args=(text,),
                 daemon=True).start()
-            self.fetch_invited_at = now  # human typing after this wins
             self.log.append("guest", "machine_watch", {
                 "decision": "called", "transcript_chars": len(text)})
 
@@ -507,10 +547,13 @@ class Machine:
         self.log.append("guest", "guest_session_start", {"persistent": True})
         while self.running:
             rlist = [listener, self.master] + list(self.clients)
+            wlist = [c for c, b in self.outbuf.items() if b]
             try:
-                r, _, _ = select.select(rlist, [], [], 0.016)
+                r, w, _ = select.select(rlist, wlist, [], 0.016)
             except (OSError, ValueError):
-                r = []
+                r, w = [], []
+            if w:
+                self._flush_clients()
             for src in r:
                 if src is listener:
                     try:
@@ -557,16 +600,28 @@ class Machine:
                             fcntl.ioctl(self.master, termios.TIOCSWINSZ, packed)
                         except Exception:
                             pass
-                        try:
-                            src.sendall(bytes(self.scrollback))
-                        except OSError:
-                            self._drop(src)
+                        # Scrollback through the out-buffer: a
+                        # nonblocking sendall of 256KB drops the
+                        # client mid-replay (reconnect loop).
+                        self.outbuf[src] = bytearray(self.scrollback)
+                        self._flush_clients()
+                        if src not in self.clients:
                             continue
                         data = rest
                         if not data:
                             continue
-                    self.human_input(data)
-            self.model_tick(time.monotonic())
+                    try:
+                        self.human_input(data)
+                    except OSError:
+                        pass  # shell died mid-write; respawn on read
+            try:
+                self.model_tick(time.monotonic())
+            except Exception as e:
+                # The machine must not die because one tick did.
+                print(f"pot-session: model_tick error {e!r}",
+                      file=sys.stderr, flush=True)
+                self.log.append("guest", "machine_watch", {
+                    "decision": "tick_error", "error": repr(e)[:200]})
         listener.close()
 
 

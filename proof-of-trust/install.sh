@@ -208,7 +208,7 @@ StartLimitBurst=5
 User=guest
 Group=guest
 Environment=POT_GUEST=1
-ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 16 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-attach.py
+ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 16 --ping-interval 5 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-attach.py
 Restart=on-failure
 RestartSec=10
 # No cage: real user, real home, open network.
@@ -294,10 +294,12 @@ sudo systemctl enable pot-web.service pot-session.service pot-terminal.service p
 # the terminal too so it binds the real
 # /run/proof-of-trust (a namespace started before the dir existed
 # cannot see the record socket, and guest recording would stay off).
-[ "$CHANGED_WEB" = 1 ] && CHANGED_TERM=1
-# Same for the session: if its unit/socket dir changed, restart
-# the terminal too so attach sees the current session.sock.
-[ "$CHANGED_SESSION" = 1 ] && CHANGED_TERM=1
+# Do NOT restart the terminal when web/session change: restarting
+# ttyd or pot-web kills every browser websocket and ttyd shows
+# "hit return to reconnect" (2026-12-15). Attach clients reattach
+# to a restarted session daemon on their own; new pot-attach code
+# is picked up by new browsers without any restart. Only a changed
+# terminal UNIT restarts ttyd.
 sudo systemctl enable --now pot-update.timer
 # Restart only what changed (or what is not running). The model in
 # particular is left alone unless its unit changed.

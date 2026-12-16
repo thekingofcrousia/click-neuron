@@ -39,7 +39,10 @@ def connect_waiting(buffered):
         except OSError:
             sock.close()
         if not announced:
-            os.write(1, WAKE)
+            try:
+                os.write(1, WAKE)
+            except OSError:
+                return None, buffered  # stdout gone = browser gone
             announced = True
         # Wait, but watch stdin: EOF means the browser is gone;
         # keystrokes are buffered, not lost.
@@ -86,7 +89,10 @@ def main():
                         data = sock.recv(65536)
                         if not data:
                             break  # daemon went away; reattach
-                        os.write(1, data)
+                        try:
+                            os.write(1, data)
+                        except OSError:
+                            return 0  # browser gone; only exit path
                     if 0 in r:
                         data = os.read(0, 4096)
                         if not data:

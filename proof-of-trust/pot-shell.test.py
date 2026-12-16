@@ -61,3 +61,39 @@ assert ps.split_units("a<CTRL-C>b^c")==["a","<CTRL-C>","b","^","c"]
 out,ex,_=ps.gate_tokens([T(" a",.9)]*5+[T("<CTRL-C>",.05)])
 assert out==" a"*5, out
 print("pot-shell key-token tests OK")
+
+# --- entropy gate: distribution, not top-token probability.
+# "the" 40 / "a" 35 / "this" 20: knows it's an article, fork
+# between near-equals -> writes. "the" 40 + flat dust tail:
+# genuinely lost -> pauses. Same top-1, opposite verdicts.
+def D(tok, dist):
+    return {"token": tok, "logprob": math.log(dist[0]),
+            "top_logprobs": [{"token": str(i), "logprob": math.log(p)}
+                             for i, p in enumerate(dist)]}
+article = [D(" the", [.40, .35, .20])] * 3 + [D("\n", [.9, .05])]
+out, ex, _ = ps.gate_tokens(article)
+assert out == " the the the" and ex is True, (out, ex)
+flat = [D(" the", [.40, .02, .01])] * 3 + [D("\n", [.9, .05])]
+out, ex, _ = ps.gate_tokens(flat)
+assert out == "" and ex is False, (out, ex)
+confident = [D(" echo", [.9, .05, .03]), D(" hi", [.85, .1]),
+             D("\n", [.9, .05])]
+out, ex, _ = ps.gate_tokens(confident)
+assert (out, ex) == (" echo hi", True), (out, ex)
+lost = [D(" blah", [.08, .07, .06, .05])] * 3
+out, ex, _ = ps.gate_tokens(lost)
+assert out == "", out
+# newline fork (newline 40 / semicolon 35) types, never executes:
+# that fork is the human's call.
+fork = [D(" echo", [.9, .05]), D(" hi", [.9, .05]),
+        D("\n", [.40, .35, .20])]
+out, ex, _ = ps.gate_tokens(fork)
+assert out == " echo hi" and ex is False, (out, ex)
+# metrics ordering: entropy article < flat, margin confident > fork
+ma = ps.distribution_metrics(D(" the", [.4, .35, .2]))
+mf = ps.distribution_metrics(D(" the", [.4, .02, .01]))
+assert ma["entropy"] < mf["entropy"] and ma["score"] > mf["score"]
+assert ma["tail"] < mf["tail"]
+diag = ps.gate_diag(article)
+assert diag["entropy_avg"] is not None and diag["tail_avg"] is not None
+print("pot-shell entropy-gate tests OK (article writes, flat pauses)")

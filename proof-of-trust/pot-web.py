@@ -114,7 +114,33 @@ def inject_follow_script(body: bytes) -> bytes:
     return body + FOLLOW_SCRIPT
 TERMINAL_UPSTREAM = ("127.0.0.1", int(os.environ.get("POT_TTYD_PORT", "7681")))
 MODEL_UPSTREAM = ("127.0.0.1", int(os.environ.get("POT_LLAMA_PORT", "8080")))
-log = ChainLog(f"{STATE}/chain.jsonl")
+class FastChainLog(ChainLog):
+    """ChainLog._resume re-reads and re-parses the WHOLE chain on
+    every append. At ~5,800 records that made every append (and
+    pot-web startup, and the updater's chain-head health check)
+    crawl under model CPU load — new pot-web versions briefly
+    served, failed the old updater's 10-try health window, and
+    rolled back (2026-12-16 rollback loop). Resume only needs
+    the last record: read the tail, fall back to full parse if
+    the last line does not fit / parse."""
+    def _resume(self):
+        try:
+            size = self.path.stat().st_size
+            if size == 0:
+                return super()._resume()
+            with open(self.path, "rb") as fh:
+                fh.seek(max(0, size - 262144))
+                tail = fh.read()
+            for line in reversed(tail.splitlines()):
+                if line.strip():
+                    rec = json.loads(line)
+                    return rec["seq"] + 1, rec["hash"]
+        except Exception:
+            pass
+        return super()._resume()
+
+
+log = FastChainLog(f"{STATE}/chain.jsonl")
 stack = FourLayers(STATE)
 stack.load()
 minute = MinuteSummary()
@@ -467,10 +493,14 @@ class Handler(BaseHTTPRequestHandler):
             finally:
                 _model_sem.release()
 
-        log.append("web", "http_request", {
-            "method": self.command, "path": self.path[:200],
-            "src": visitor_id(self),
-            "ua": self.headers.get("User-Agent", "")[:120]})
+        # Health probes answer without a chain append: the
+        # updater's chain-head check must not queue behind the
+        # chain lock it is trying to prove alive.
+        if path not in ("/chain-head", "/chain-info"):
+            log.append("web", "http_request", {
+                "method": self.command, "path": self.path[:200],
+                "src": visitor_id(self),
+                "ua": self.headers.get("User-Agent", "")[:120]})
         if path == "/chain-head":
             body = (log.head + "\n").encode()
             self.send_response(200)
@@ -541,20 +571,28 @@ _watcher_state = {}
 # Last self_update seen (startup scan + record socket), exposed in
 # /chain-info so a rolled-back update explains itself externally.
 _last_update = {}
-try:
+def _scan_last_update():
     # 8MB tail, not 256KB: self_update records are rare and a
     # rolled-back update must still explain itself externally
     # on the next start (2026-12-16: last_update read null
     # during the brief new-code window, hiding the reason).
-    for _line in Path(f"{STATE}/chain.jsonl").read_bytes()[-8388608:].splitlines():
-        try:
-            _ev = json.loads(_line)
-        except Exception:
-            continue
-        if _ev.get("kind") == "self_update":
-            _last_update = _ev.get("data") or {}
-except Exception:
-    pass
+    # Background: binding :80 must not wait on this scan, or the
+    # updater health window expires and rolls the fix back.
+    try:
+        for _line in Path(f"{STATE}/chain.jsonl") \
+                .read_bytes()[-8388608:].splitlines():
+            try:
+                _ev = json.loads(_line)
+            except Exception:
+                continue
+            if _ev.get("kind") == "self_update":
+                _last_update.clear()
+                _last_update.update(_ev.get("data") or {})
+    except Exception:
+        pass
+
+
+threading.Thread(target=_scan_last_update, daemon=True).start()
 
 
 def record_socket_server():

@@ -33,7 +33,6 @@ import sys
 import termios
 import threading
 import time
-import traceback
 import urllib.request
 from pathlib import Path
 
@@ -99,15 +98,6 @@ class Machine:
         self.fetching = threading.Event()
         self.fetch_result = {}
         self.fetch_invited_at = 0.0
-        self.fetch_started_at = 0.0
-        self.human_typed_at = self.last_input
-        self.queue_since = 0.0
-        self.blocked_reason = ""
-        self.blocked_since = 0.0
-        self.blocked_logged_at = 0.0
-        self.last_decision = "start"
-        self.last_decision_at = time.monotonic()
-        self.watcher_state_at = 0.0
         self.model_enabled = not os.environ.get("POT_NO_MODEL")
         self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "1.2"))
         self.secret_keys, self.secret_intervals, self.secret_start = 0, [], None
@@ -156,9 +146,7 @@ class Machine:
             # saved screen died inside nano/vim/less, cut it there.
             # The fresh shell's prompt lands on the normal screen.
             data = ps.sanitize_restored(data)
-            # Transcript keeps the full record; screen replay
-            # starts after the last clear.
-            self.scrollback.extend(ps.after_last_clear(data))
+            self.scrollback.extend(data)
             self.transcript.extend(data)
 
     def _persist(self, data: bytes):
@@ -167,10 +155,7 @@ class Machine:
             with open(STATE_FILE, "ab") as f:
                 f.write(data)
             if STATE_FILE.stat().st_size > 2 * SCROLLBACK_CAP:
-                # Rollover keeps the transcript tail (full record
-                # is the chain); replay re-derives after-clear.
-                STATE_FILE.write_bytes(
-                    STATE_FILE.read_bytes()[-SCROLLBACK_CAP:])
+                STATE_FILE.write_bytes(bytes(self.scrollback))
         except OSError:
             pass  # screen still lives in memory; chain notes the gap
 
@@ -189,10 +174,7 @@ class Machine:
                 os.chdir(os.environ["HOME"])
             except OSError:
                 pass
-            try:
-                os.execv("/bin/bash", ["bash", "--noprofile", "--norc"])
-            except OSError:
-                os._exit(127)  # never return into the daemon as a copy
+            os.execv("/bin/bash", ["bash", "--noprofile", "--norc"])
         return pid, master
 
     def _broadcast(self, data: bytes):
@@ -238,51 +220,18 @@ class Machine:
     # attribute and cursor-position replies arrive on their own and
     # once reset the pause timer forever (and rang bells into the
     # transcript), so the model never saw a pause. Strip them before
-    # the PTY and never count them as input. Mouse reports (SGR and
-    # legacy), kitty-keyboard and DECRPM replies, XTWINOPS reports
-    # and OSC colour replies are the same animal: the terminal
-    # answering questions nobody typed. With mouse reporting left
-    # on by an editor, merely moving the mouse over the page reset
-    # the pause forever and "2+2=" never completed (2026-12-15,
-    # reproduced locally: chatter every 0.5s, watcher fetched 0
-    # times). Human keys survive: printable text, controls, arrows
-    # and function keys (plain CSI, no private marker).
+    # the PTY and never count them as input.
     CHATTER = re.compile(
-        rb"\x1b\[[IO]"                          # focus in/out
-        rb"|\x1b\[<[0-9;]*[Mm]"                 # SGR mouse report
-        rb"|\x1b\[M..."                         # legacy mouse report
-        rb"|\x1b\[[?>=][0-9;]*[a-zA-Z~]"        # DA / kitty / private replies
-        rb"|\x1b\[[0-9;]*\$[a-zA-Z]"            # DECRPM and friends
-        rb"|\x1b\[[0-9;]*t"                     # XTWINOPS report
-        rb"|\x1b\[[0-9;]*R"                     # cursor position report
-        rb"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC reply (colour etc)
-        rb"|\x1b\[20[01]~")                     # bracketed-paste markers
+        rb"\x1b\[[IO]|\x1b\[\?[0-9;]*c|\x1b\[[0-9;]*R|\x1b\[>[0-9;]*c")
 
     # -- human input --------------------------------------------------
     def human_input(self, data: bytes):
         data = self.CHATTER.sub(b"", data)
         if not data:
             return
-        # Only meaningful keys move the timers. A leftover escape
-        # sequence (some report we have not named yet) is not a
-        # human pausing or typing; forwarding it would ring bells
-        # into the stream, counting it would starve the watcher.
-        meaningful = any(b >= 0x20 or b in (0x09, 0x0c, 0x0d, 0x0a, 0x03,
-                                            0x04, 0x08, 0x15, 0x17,
-                                            0x1a, 0x7f)
-                         for b in data)
-        if not meaningful:
-            return
         now = time.monotonic()
         self.last_input = now
         self.human_input_at = now
-        if b"\x0c" in data:
-            self.scrollback = bytearray()
-        if any(b >= 0x20 or b in (0x0d, 0x0a, 0x03, 0x08, 0x15, 0x7f)
-               for b in data):
-            # Real typing: this, and only this, discards a fetch
-            # already in flight. Mouse/focus noise never does.
-            self.human_typed_at = now
         if self.alt_screen:
             self.alt_progress_at = now  # human editing is progress
         if self.machine_queue:
@@ -406,11 +355,6 @@ class Machine:
         elif b"\n" in data:
             self.password_prompt_at = 0.0
         self.scrollback.extend(data)
-        if b"[2J" in data or b"[3J" in data or b"\x1bc" in data:
-            # clear / Ctrl-L: replay starts here, history stays
-            # in transcript + chain only.
-            replay = ps.after_last_clear(bytes(self.scrollback))
-            self.scrollback = bytearray(replay)
         del self.scrollback[:-SCROLLBACK_CAP]
         self.transcript.extend(data)
         del self.transcript[:-16384]
@@ -481,79 +425,8 @@ class Machine:
         finally:
             self.fetching.set()
 
-    def _decision(self, decision, diag=None):
-        self.last_decision = decision
-        self.last_decision_at = time.monotonic()
-        self.log.append("guest", "machine_watch",
-                        {"decision": decision, **(diag or {})})
-
-    def _blocked_reason(self, now):
-        """Why the watcher is not fetching, in one word. Silence
-        must explain itself — externally, via /chain-info, with
-        no SSH (2026-12-15: "totally not completing 2+2=" and no
-        way to see why)."""
-        if not self.model_enabled:
-            return "model_disabled"
-        if self.fetching.is_set():
-            return "fetching"
-        if self.machine_queue:
-            return "typing"
-        if self.password_prompt_at:
-            return "password_prompt"
-        if now < self.watch_cooldown_until:
-            return "cooldown"
-        if self.human_chars < self.hold_until and now < self.hold_until_at:
-            return "rejection_hold"
-        if now - self.last_input < self.pause_needed:
-            return "pause"
-        if now - self.last_output < 0.3 \
-                and now - self.last_input < 4:
-            return "output_settling"
-        if any(o == "machine" for _, o in self.line) \
-                and now - self.machine_line_at <= 30:
-            return "machine_line"
-        if len(self.transcript) <= 20:
-            return "transcript_short"
-        return ""
-
-    def _watcher_state(self, now):
-        if now - self.watcher_state_at < 5:
-            return
-        self.watcher_state_at = now
-        # Not chained (pot-web keeps only the latest): live state
-        # for /chain-info so no-SSH debugging can see the watcher.
-        self.log.append("guest", "watcher_state", {
-            "blocked": self._blocked_reason(now),
-            "last_decision": self.last_decision,
-            "decision_age_s": round(now - self.last_decision_at, 1),
-            "input_age_s": round(now - self.last_input, 1),
-            "output_age_s": round(now - self.last_output, 1),
-            "alt_screen": self.alt_screen,
-            "queue": len(self.machine_queue),
-            "fetching": self.fetching.is_set()})
-
     def model_tick(self, now):
         self.rescue_tick(now)
-        # Stale states clear themselves. A watcher blocked forever
-        # by a state nobody can see is the failure mode; every
-        # clear is chain-logged so the reason stays visible.
-        if self.fetching.is_set() and not self.fetch_result \
-                and self.fetch_started_at \
-                and now - self.fetch_started_at > 90:
-            self.fetching.clear()
-            self.fetch_result.clear()
-            self._decision("fetch_stuck_reset")
-        if self.password_prompt_at \
-                and now - self.password_prompt_at > 30:
-            # Rescue Ctrl-Cs already fired; if output never proved
-            # it cleared in 30s the state is stale, not a prompt.
-            self.password_prompt_at = 0.0
-            self._decision("password_prompt_stale_cleared")
-        if self.machine_queue and self.queue_since \
-                and now - self.queue_since > 60:
-            self.machine_queue = []
-            self.machine_execute = False
-            self._decision("queue_stale_cleared")
         if self.password_prompt_at \
                 and now - self.password_prompt_at >= self.password_rescue \
                 and now - self.human_input_at >= self.password_rescue \
@@ -563,7 +436,8 @@ class Machine:
                 os.write(self.master, b"\x03")
             except OSError:
                 pass
-            self._decision("password_prompt_rescue")
+            self.log.append("guest", "machine_watch", {
+                "decision": "password_prompt_rescue"})
             # Keep the prompt state until output proves it cleared;
             # retry Ctrl-C every 5s rather than once-and-stuck.
             self.password_rescue_at = now
@@ -572,32 +446,32 @@ class Machine:
             text, execute, nprob, diag = self.fetch_result.pop("value")
             self.fetching.clear()
             # Alt screen is not a discard reason: typing in an
-            # editor is editing. Human typing still wins — real
-            # typing only, never terminal chatter.
-            if self.human_typed_at > self.fetch_invited_at:
-                self._decision("discarded_human_typed", diag)
+            # editor is editing. Human typing still wins.
+            if self.human_input_at > self.fetch_invited_at:
+                self.log.append("guest", "machine_watch", {
+                    "decision": "discarded_human_typed", **diag})
             elif text:
                 self.machine_queue = ps.split_units(text)
-                self.queue_since = now
                 self.machine_execute = execute
                 self.machine_newline_prob = nprob
                 self.next_machine_at = now
                 self.log.append("guest", "machine_typed", {
                     "text": text[:200], "execute": execute,
                     "newline_prob": nprob})
-                self._decision("typed", diag)
+                self.log.append("guest", "machine_watch", {
+                    "decision": "typed", **diag})
             else:
                 # Silence must explain itself in the chain, and must
                 # not refetch the same transcript in a hot loop.
                 self.watch_cooldown_until = now + (5 if "error" in diag else 2)
-                self._decision(
-                    "error" if "error" in diag else "gate_empty", diag)
+                self.log.append("guest", "machine_watch", {
+                    "decision": "error" if "error" in diag else "gate_empty",
+                    **diag})
         if self.machine_queue and now >= self.next_machine_at:
             # Human typing interrupts; the machine's own last_input
             # must not discard its next thought (editor editing
             # cycles faster than the shell pause).
-            if self.human_typed_at > self.queue_since \
-                    and now - self.human_typed_at < 0.4:
+            if now - self.human_input_at < 0.4:
                 self.machine_queue = []
                 self.machine_execute = False
             else:
@@ -625,7 +499,17 @@ class Machine:
                             self._finish_line(by="machine")
                         self.machine_execute = False
                     self.last_input = now
-        elif not self._blocked_reason(now):
+        elif (self.model_enabled and not self.machine_queue
+              and not self.password_prompt_at
+              and not self.fetching.is_set()
+              and now >= self.watch_cooldown_until
+              and (self.human_chars >= self.hold_until
+                   or now >= self.hold_until_at)
+              and now - self.last_input >= self.pause_needed
+              and now - self.last_output >= 0.3
+              and (not any(o == "machine" for _, o in self.line)
+                   or now - self.machine_line_at > 30)
+              and len(self.transcript) > 20):
             text = ps.clean_transcript(bytes(self.transcript))
             digest = hashlib.sha256(text[-2000:].encode()).hexdigest()
             if digest == self.last_watch_hash \
@@ -634,31 +518,17 @@ class Machine:
                 # forever — this guard once silenced the model
                 # permanently when nothing else changed the screen.
                 self.watch_cooldown_until = now + 2
-            else:
-                self.last_watch_hash = digest
-                self.last_watch_at = now
-                self.fetching.set()
-                self.fetch_result.clear()
-                self.fetch_invited_at = now  # human typing after wins
-                self.fetch_started_at = now
-                threading.Thread(
-                    target=self._fetch_worker, args=(text,),
-                    daemon=True).start()
-                self._decision("called",
-                               {"transcript_chars": len(text)})
-        # Blocked for a full minute by a state, not by a human
-        # actively typing: say so in the chain, once a minute.
-        reason = self._blocked_reason(now)
-        if reason != self.blocked_reason:
-            self.blocked_reason, self.blocked_since = reason, now
-        elif reason in ("password_prompt", "rejection_hold",
-                        "machine_line", "model_disabled",
-                        "transcript_short") \
-                and now - self.blocked_since > 60 \
-                and now - self.blocked_logged_at > 60:
-            self.blocked_logged_at = now
-            self._decision("blocked", {"blocked": reason})
-        self._watcher_state(now)
+                return
+            self.last_watch_hash = digest
+            self.last_watch_at = now
+            self.fetching.set()
+            self.fetch_result.clear()
+            self.fetch_invited_at = now  # human typing after this wins
+            threading.Thread(
+                target=self._fetch_worker, args=(text,),
+                daemon=True).start()
+            self.log.append("guest", "machine_watch", {
+                "decision": "called", "transcript_chars": len(text)})
 
     # -- main loop ------------------------------------------------------
     def serve(self):
@@ -668,24 +538,13 @@ class Machine:
         except OSError:
             pass
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        for attempt in range(30):
-            try:
-                listener.bind(SOCK_PATH)
-                break
-            except OSError as e:
-                # Loud in the journal, retry in place: a stale socket
-                # or a dying predecessor must not strand browsers at
-                # "the machine is waking up" (2026-12-15).
-                print(f"pot-session: cannot bind {SOCK_PATH}: {e!r} "
-                      f"(uid={os.getuid()}, attempt {attempt})",
-                      file=sys.stderr, flush=True)
-                try:
-                    os.unlink(SOCK_PATH)
-                except OSError:
-                    pass
-                time.sleep(1)
-        else:
-            raise RuntimeError(f"cannot bind {SOCK_PATH}")
+        try:
+            listener.bind(SOCK_PATH)
+        except OSError as e:
+            # Loud in the journal, never a silent crash loop.
+            print(f"pot-session: cannot bind {SOCK_PATH}: {e!r} "
+                  f"(uid={os.getuid()})", file=sys.stderr, flush=True)
+            raise
         os.chmod(SOCK_PATH, 0o666)
         listener.listen(16)
         listener.setblocking(False)
@@ -714,26 +573,14 @@ class Machine:
                         data = b""
                     if not data:
                         # Shell exited; the machine persists, new shell
-                        # under the same screen. Respawn failures retry
-                        # with backoff, never kill the daemon.
+                        # under the same screen.
                         try:
                             os.waitpid(self.pid, 0)
                         except OSError:
                             pass
-                        for _ in range(30):
-                            try:
-                                self.pid, self.master = self._spawn_shell()
-                                break
-                            except Exception as e:
-                                print(f"pot-session: respawn {e!r}",
-                                      file=sys.stderr, flush=True)
-                                time.sleep(1)
+                        self.pid, self.master = self._spawn_shell()
                         continue
-                    try:
-                        self._on_output(data)
-                    except Exception as e:
-                        print(f"pot-session: output error {e!r}",
-                              file=sys.stderr, flush=True)
+                    self._on_output(data)
                 else:
                     try:
                         data = src.recv(65536)
@@ -760,13 +607,7 @@ class Machine:
                         # Scrollback through the out-buffer: a
                         # nonblocking sendall of 256KB drops the
                         # client mid-replay (reconnect loop).
-                        # Always send something on attach, even
-                        # after clear emptied the screen: health
-                        # checks and browsers must see a live
-                        # daemon, not silence. Show-cursor is
-                        # invisible on a real screen.
-                        self.outbuf[src] = bytearray(
-                            self.scrollback or b"\x1b[?25h")
+                        self.outbuf[src] = bytearray(self.scrollback)
                         self._flush_clients()
                         if src not in self.clients:
                             continue
@@ -775,11 +616,8 @@ class Machine:
                             continue
                     try:
                         self.human_input(data)
-                    except Exception as e:
-                        # One bad input packet must never kill the
-                        # one machine for every browser.
-                        print(f"pot-session: input error {e!r}",
-                              file=sys.stderr, flush=True)
+                    except OSError:
+                        pass  # shell died mid-write; respawn on read
             try:
                 self.model_tick(time.monotonic())
             except Exception as e:
@@ -792,27 +630,11 @@ class Machine:
 
 
 def main():
-    # Supervisor: the daemon self-heals in-process. A crash in
-    # init or serve retries with backoff instead of relying on
-    # systemd start limits, which once gave up after 5 restarts
-    # and stranded every browser at "the machine is waking up"
-    # (2026-12-15). Transcript/screen restore from disk on retry.
-    delay = 1
-    while True:
-        try:
-            m = Machine()
-            signal.signal(signal.SIGTERM,
-                          lambda *_: setattr(m, "running", False))
-            signal.signal(signal.SIGINT,
-                          lambda *_: setattr(m, "running", False))
-            m.serve()
-            return 0
-        except Exception:
-            traceback.print_exc()
-            print(f"pot-session: restarting in {delay}s",
-                  file=sys.stderr, flush=True)
-            time.sleep(delay)
-            delay = min(delay * 2, 15)
+    m = Machine()
+    signal.signal(signal.SIGTERM, lambda *_: setattr(m, "running", False))
+    signal.signal(signal.SIGINT, lambda *_: setattr(m, "running", False))
+    m.serve()
+    return 0
 
 
 if __name__ == "__main__":

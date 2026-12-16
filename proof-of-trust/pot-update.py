@@ -258,6 +258,8 @@ def apply(sha, downloads, changed):
                            if "ERROR" in l or "error" in l.lower())
         return "failed", (errors + "\n---\n" + out[-2000:]).strip()
 
+    was_healthy = session_healthy() if any(
+        RESTARTS.get(n) == "pot-session.service" for n in changed) else True
     for name in changed:
         install_file(name, downloads[name])
     services = sorted({RESTARTS[n] for n in changed if n in RESTARTS})
@@ -265,6 +267,15 @@ def apply(sha, downloads, changed):
         systemctl("reset-failed", svc)  # clear start-limit-hit
         systemctl("restart", svc)
     if services and not healthy(services):
+        if not was_healthy:
+            # Broken before, still broken after: keep the new
+            # code (supervisor/watchdog in it are the heal) and
+            # restart once more instead of rolling back to the
+            # version that was already down.
+            for svc in services:
+                systemctl("reset-failed", svc)
+                systemctl("restart", svc)
+            return "applied", "session was unhealthy before update; kept new code"
         rollback(backup_dir, changed)
         for svc in services:
             systemctl("reset-failed", svc)

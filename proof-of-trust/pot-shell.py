@@ -136,11 +136,12 @@ def clean_transcript(raw: bytes) -> str:
     directions, ANSI and all. No translation layer."""
     return raw.decode("utf-8", "replace")
 
-# The model typed itself into nano and got stuck there (2026-12-15):
-# a full-screen editor is a room with no door the stream can find.
-# Interactive / full-screen / hanging commands may be TYPED by the
-# model, never EXECUTED by it — they sit on the line like a
-# low-confidence command, for the human's own Enter or erasure.
+# Interactive / full-screen / hanging commands EXECUTE through the
+# same newline confidence gate as everything else (Jeremiah,
+# 2026-12-15: "if it is capable of doing this stuff then let it do
+# it"). The machine may open nano, edit, and save with <CTRL-X>.
+# interactive_reason() now only names what kind of room it entered,
+# for rescue attribution if it truly gets stuck — it is not a brake.
 INTERACTIVE = {
     "nano", "pico", "vim", "vi", "nvim", "view", "emacs", "emacsclient",
     "less", "more", "most", "top", "htop", "btop", "atop", "man", "info",
@@ -215,7 +216,8 @@ def _segment_reason(seg):
     return cmd
 
 def interactive_reason(command: str):
-    """Why this command must not be machine-executed, or None.
+    """What kind of interactive room this command opens, or None.
+    Naming only — execution is the newline gate's business.
     Checks every segment of a compound command — `echo hi; nano x`
     is still nano."""
     if not command or not command.strip():
@@ -301,6 +303,15 @@ def gate_tokens(toks):
             pos = m.end()
         if pos < len(tok):
             units.append((tok[pos:], pr))
+    # Enter alone is a real thought — confirming nano's save
+    # filename prompt is exactly that. Confident Enter types.
+    for tok, pr in units:
+        if tok.strip() == "" and "\n" not in tok:
+            continue
+        if ("\n" in tok or tok == "<ENTER>") and pr is not None \
+                and pr >= GATE["newline_bar"]:
+            return "<ENTER>", False, pr
+        break
     first = []
     for tok, pr in units:
         if tok.strip() == "" and "\n" not in tok:
@@ -320,12 +331,10 @@ def gate_tokens(toks):
             before = tok.split("\n")[0] if tok != "<ENTER>" else ""
             if before and pr is not None and pr >= GATE["hard_floor"]:
                 out += before
+            # Editors execute too. Confidence at the newline is
+            # the only brake; rescue is for true stuck, later.
             execute = bool(KEY_TOKEN.sub("", out).strip()) \
                 and pr is not None and pr >= GATE["newline_bar"]
-            if execute and interactive_reason(KEY_TOKEN.sub("", out)):
-                # Confident is not enough: editors/pagers/hangs are
-                # typed-only, awaiting the human's own Enter.
-                execute = False
             return out, execute, pr
         if tok.strip() == "" and key_bytes(tok) is None:
             out += tok
@@ -375,6 +384,8 @@ def ask_model_diag(transcript: str):
     text, execute, nprob = gate_tokens(toks)
     diag = gate_diag(toks)
     diag["content_head"] = str(j.get("content", ""))[:80]
+    # Chain field name kept; value now names the interactive room
+    # entered (nano, sleep, ...), not a block. Nothing is blocked.
     diag["blocked"] = interactive_reason(text) or ""
     return text, execute, nprob, diag
 

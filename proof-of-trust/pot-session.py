@@ -97,18 +97,28 @@ class Machine:
         self.model_enabled = not os.environ.get("POT_NO_MODEL")
         self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "1.2"))
         self.secret_keys, self.secret_intervals, self.secret_start = 0, [], None
-        # Alternate-screen (full-screen app) tracking + rescue. The
-        # model typed itself into nano and stuck there (2026-12-15);
-        # if a machine-executed command opens an editor/pager, the
-        # daemon walks it back out. Human-opened editors are theirs.
+        # Alternate-screen (full-screen app) tracking. The machine
+        # may open nano and edit (Jeremiah, 2026-12-15); rescue is
+        # ONLY for true stuck: no output change and no input for
+        # POT_RESCUE_STUCK seconds (default 120). Editing is
+        # progress and resets the clock. Human-opened editors are
+        # theirs, never rescued.
         self.alt_screen = False
         self.alt_since = 0.0
         self.alt_origin = None       # origin of command that entered
         self.alt_command = ""
-        self.rescue_at = 0.0
+        self.alt_progress_at = 0.0   # last output/input in alt screen
         self.rescue_stage = 0
+        self.rescue_next_at = 0.0
         self.last_command = ("", "human", 0.0, "human")
-        self.rescue_grace = float(os.environ.get("POT_RESCUE_GRACE", "3"))
+        self.rescue_stuck = float(os.environ.get("POT_RESCUE_STUCK", "120"))
+        # Sudo password prompt trap (2026-12-15): machine tried
+        # sudo, sat at [sudo] password prompt. Guest has no sudo;
+        # prompt is a dead end. Detect, don't type into it, and
+        # Ctrl-C it if no human shows up within 10 seconds.
+        self.password_prompt_at = 0.0
+        self.password_rescue = float(
+            os.environ.get("POT_PASSWORD_RESCUE", "10"))
         self.running = True
         self._load_transcript()
         self.pid, self.master = self._spawn_shell()
@@ -194,12 +204,8 @@ class Machine:
         now = time.monotonic()
         self.last_input = now
         self.human_input_at = now
-        if self.alt_screen and self.alt_origin in ("machine", "mixed"):
-            # Human is poking at the stuck editor: give them a few
-            # seconds to get out themselves, but rescue anyway by
-            # the cap — nobody stays stuck in the model's nano.
-            self.rescue_at = min(max(self.rescue_at, now + 5),
-                                 self.alt_since + 15)
+        if self.alt_screen:
+            self.alt_progress_at = now  # human editing is progress
         if self.machine_queue:
             first = data[:1].decode("utf-8", "ignore")
             if self.machine_queue and self.machine_queue[0] == first:
@@ -229,6 +235,12 @@ class Machine:
             if self.last_t is not None:
                 self.intervals.append((now - self.last_t) * 1000.0)
             self.last_t = now
+            if self.alt_screen:
+                # Editor content is not a command line. Count the
+                # human, don't build fake commands out of editing.
+                if ch >= " ":
+                    self.human_chars += 1
+                continue
             if ch in "\r\n":
                 self._finish_line()
             elif ch in "\x7f\x08":
@@ -277,11 +289,11 @@ class Machine:
             self.alt_since = now
             self.alt_origin = origin
             self.alt_command = cmd
+            self.alt_progress_at = now
             self.rescue_stage = 0
-            self.rescue_at = now + self.rescue_grace
-            # Never model-type into an editor.
-            self.machine_queue = []
-            self.machine_execute = False
+            self.rescue_next_at = 0.0
+            self.line, self.intervals = [], []
+            # The watcher keeps typing in here — that's editing.
             self.log.append("guest", "machine_watch", {
                 "decision": "alt_screen_entered",
                 "content_head": cmd[:80],
@@ -295,7 +307,20 @@ class Machine:
             self.alt_origin = None
             self.alt_command = ""
             self.rescue_stage = 0
+            self.line, self.intervals = [], []
             self.last_input = now
+        elif self.alt_screen:
+            self.alt_progress_at = now  # screen changed: progress
+        if re.search(rb"\[sudo\] password|password for [^:\r\n]*:\s*$",
+                     data.rstrip(b"\r\n")):
+            if not self.password_prompt_at:
+                self.password_prompt_at = now
+                self.machine_queue = []
+                self.machine_execute = False
+                self.log.append("guest", "machine_watch", {
+                    "decision": "password_prompt_seen"})
+        elif b"\n" in data:
+            self.password_prompt_at = 0.0
         self.scrollback.extend(data)
         del self.scrollback[:-SCROLLBACK_CAP]
         self.transcript.extend(data)
@@ -305,16 +330,23 @@ class Machine:
         self._broadcast(data)
 
     def rescue_tick(self, now):
-        """Walk the machine out of a full-screen app it opened.
-        Staged: polite exit keys, then save-prompt answer + Ctrl-C,
-        then SIGTERM/SIGKILL to the foreground process group. The
-        prompt always comes back. Human-opened editors untouched;
-        human Ctrl-C always passes through as normal input."""
+        """True-stuck rescue only: machine-opened full-screen app
+        with NO progress — no output change, no human or machine
+        input — for rescue_stuck seconds (default 120). Editing
+        resets the clock; the machine gets time to work. Then
+        staged: polite exit keys, save-prompt answer + Ctrl-C,
+        SIGTERM/SIGKILL to the foreground process group.
+        Human-opened editors untouched."""
         if not self.alt_screen:
             return
         if self.alt_origin not in ("machine", "mixed"):
             return
-        if now < self.rescue_at:
+        # Once rescuing, rescue's own output (a save prompt) must
+        # not reset the stuck clock and stall the next stage.
+        if self.rescue_stage == 0 and \
+                now - self.alt_progress_at < self.rescue_stuck:
+            return
+        if now < self.rescue_next_at:
             return
         self.rescue_stage += 1
         stage = self.rescue_stage
@@ -347,7 +379,7 @@ class Machine:
             "decision": "rescue_attempt",
             "content_head": self.alt_command[:80],
             "blocked": f"stage{stage}"})
-        self.rescue_at = now + 2
+        self.rescue_next_at = now + 10
 
     # -- the model, in the pause --------------------------------------
     def _fetch_worker(self, text):
@@ -362,13 +394,24 @@ class Machine:
 
     def model_tick(self, now):
         self.rescue_tick(now)
+        if self.password_prompt_at \
+                and now - self.password_prompt_at >= self.password_rescue \
+                and now - self.human_input_at >= self.password_rescue:
+            # Nobody is coming with a password guest doesn't have.
+            try:
+                os.write(self.master, b"\x03")
+            except OSError:
+                pass
+            self.log.append("guest", "machine_watch", {
+                "decision": "password_prompt_rescue"})
+            self.password_prompt_at = 0.0
+            self.last_input = now
         if self.fetch_result.get("value") is not None and self.fetching.is_set():
             text, execute, nprob, diag = self.fetch_result.pop("value")
             self.fetching.clear()
-            if self.alt_screen:
-                self.log.append("guest", "machine_watch", {
-                    "decision": "discarded_alt_screen", **diag})
-            elif self.human_input_at > self.fetch_invited_at:
+            # Alt screen is not a discard reason: typing in an
+            # editor is editing. Human typing still wins.
+            if self.human_input_at > self.fetch_invited_at:
                 self.log.append("guest", "machine_watch", {
                     "decision": "discarded_human_typed", **diag})
             elif text:
@@ -389,43 +432,37 @@ class Machine:
                     "decision": "error" if "error" in diag else "gate_empty",
                     **diag})
         if self.machine_queue and now >= self.next_machine_at:
-            if self.alt_screen:
-                self.machine_queue = []
-                self.machine_execute = False
-            elif now - self.last_input < 0.4:
+            # Human typing interrupts; the machine's own last_input
+            # must not discard its next thought (editor editing
+            # cycles faster than the shell pause).
+            if now - self.human_input_at < 0.4:
                 self.machine_queue = []
                 self.machine_execute = False
             else:
                 ch = self.machine_queue.pop(0)
                 kb = ps.key_bytes(ch)
                 os.write(self.master, kb if kb is not None else ch.encode())
+                if self.alt_screen:
+                    self.alt_progress_at = now  # machine editing
                 if kb is not None:
                     if ch == "<BACKSPACE>" and self.line:
                         self.line.pop()
                     elif ch in ("<CTRL-C>", "<CTRL-U>"):
                         self.line = []
-                elif ch >= " ":
+                elif ch >= " " and not self.alt_screen:
                     self.line.append((ch, "machine"))
                 self.next_machine_at = now + 0.09
                 if not self.machine_queue:
                     if self.machine_execute:
-                        # Defense in depth: even if the gate said
-                        # execute, interactive/hanging commands are
-                        # typed-only. Human may still press Enter.
-                        line_text = "".join(c for c, _ in self.line)
-                        reason = ps.interactive_reason(line_text)
-                        if reason:
-                            self.log.append("guest", "machine_watch", {
-                                "decision": "blocked_execute",
-                                "content_head": line_text[:80],
-                                "blocked": reason})
-                        else:
-                            os.write(self.master, b"\r")
+                        # The newline confidence gate already
+                        # decided. Editors included. No second brake.
+                        os.write(self.master, b"\r")
+                        if not self.alt_screen:
                             self._finish_line(by="machine")
                         self.machine_execute = False
                     self.last_input = now
         elif (self.model_enabled and not self.machine_queue
-              and not self.alt_screen
+              and not self.password_prompt_at
               and not self.fetching.is_set()
               and now >= self.watch_cooldown_until
               and (self.human_chars >= self.hold_until
@@ -445,7 +482,7 @@ class Machine:
             threading.Thread(
                 target=self._fetch_worker, args=(text,),
                 daemon=True).start()
-            self.fetch_invited_at = self.last_input
+            self.fetch_invited_at = now  # human typing after this wins
             self.log.append("guest", "machine_watch", {
                 "decision": "called", "transcript_chars": len(text)})
 

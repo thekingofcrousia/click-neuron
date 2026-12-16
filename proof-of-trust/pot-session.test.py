@@ -66,7 +66,7 @@ print("pot-session tests: two clients same screen, reconnect, restart restore OK
 import importlib.util, select as _select
 stuck = pathlib.Path(tmp) / "stuck.bin"
 stuck.write_bytes(b"guest@crousia:~$ nano x\r\n\x1b[?1049h GNU nano\r\n")
-os.environ.update(POT_NO_MODEL="1", POT_RESCUE_GRACE="0.2",
+os.environ.update(POT_NO_MODEL="1", POT_RESCUE_STUCK="1.0",
                   POT_SESSION_STATE=str(stuck),
                   POT_SESSION_SOCKET=f"{tmp}/s2.sock",
                   POT_RECORD_SOCKET=f"{tmp}/nope.sock")
@@ -101,14 +101,16 @@ fake = ("python3 -c \"import sys,tty;tty.setraw(0);"
 m.line = [(c, "machine") for c in "nano x"]
 m._finish_line(by="machine")
 os.write(m.master, (fake + "\r").encode())
-pump(4.0)
+pump(0.5)
+assert m.alt_screen is True, "rescue yanked editor before true stuck"
+pump(3.0)
 assert m.alt_screen is False, "rescue failed to leave alt screen"
 assert b"FAKE-EDITOR" in bytes(m.scrollback)
-# human-opened editor is NOT rescued
+# human-opened editor is NOT rescued, even stuck past the limit
 m.line = [(c, "human") for c in "nano x"]
 m._finish_line(by="human")
 os.write(m.master, (fake + "\r").encode())
-pump(1.5)
+pump(2.5)
 assert m.alt_screen is True, "human editor should be left alone"
 os.write(m.master, b"\x18")  # human exits themselves
 pump(1.5)
@@ -145,3 +147,100 @@ assert len(calls) >= 2, f"machine did not keep cycling alone: {calls}"
 assert bytes(m2.scrollback).count(b"cycle") >= 2, bytes(m2.scrollback)
 os.kill(m2.pid, 9)
 print(f"pot-session continuous-cycle test OK ({len(calls)} thoughts, no human)")
+
+# --- end to end, scripted model: open nano, edit, save; Ctrl-C.
+# Fake nano (no nano on this box): alt screen, raw keys, Ctrl-X ->
+# "Save modified buffer?" -> y -> filename prompt -> Enter saves.
+bindir = pathlib.Path(tmp) / "bin"; bindir.mkdir(exist_ok=True)
+nano = bindir / "nano"
+nano.write_text(
+    "#!/usr/bin/env python3\n"
+    "import sys, termios, tty\n"
+    "fn = sys.argv[1] if len(sys.argv) > 1 else 'untitled'\n"
+    "old = termios.tcgetattr(0); tty.setraw(0)\n"
+    "out = sys.stdout\n"
+    "out.write(chr(27) + '[?1049hGNU nano 7.2  ' + fn + '\\r\\n')\n"
+    "out.flush()\n"
+    "buf = ''\n"
+    "while True:\n"
+    "    ch = sys.stdin.buffer.read(1)\n"
+    "    if not ch:\n"
+    "        break\n"
+    "    if ch == b'\\x18':\n"
+    "        out.write('\\r\\nSave modified buffer? '); out.flush()\n"
+    "        ans = sys.stdin.buffer.read(1)\n"
+    "        out.write(ans.decode('utf-8', 'replace')); out.flush()\n"
+    "        if ans in b'yY':\n"
+    "            out.write('\\r\\nFile Name to Write: ' + fn + ' ')\n"
+    "            out.flush()\n"
+    "            while sys.stdin.buffer.read(1) not in b'\\r\\n':\n"
+    "                pass\n"
+    "            open(fn, 'w').write(buf)\n"
+    "        break\n"
+    "    if ch in b'\\r\\n':\n"
+    "        buf += '\\n'; out.write('\\r\\n')\n"
+    "    elif ch >= b' ':\n"
+    "        buf += ch.decode(); out.write(ch.decode())\n"
+    "    out.flush()\n"
+    "termios.tcsetattr(0, termios.TCSADRAIN, old)\n"
+    "out.write(chr(27) + '[?1049l'); out.flush()\n")
+nano.chmod(0o755)
+os.environ["PATH"] = f"{bindir}:{os.environ['PATH']}"
+os.environ["HOME"] = tmp
+
+def drive(machine, thoughts, done, timeout=25):
+    time.sleep(0.3)  # let any leftover fetch thread land first
+    machine.fetch_result.clear(); machine.fetching.clear()
+    machine.watch_cooldown_until = 0; machine.last_watch_hash = None
+    machine.machine_queue = []
+    seq = list(thoughts)
+    mod.ps.ask_model_diag = lambda text: (
+        seq.pop(0) + ({},) if seq else ("", False, None, {}))
+    machine.model_enabled = True
+    machine.pause_needed = 0.2
+    machine.rescue_stuck = 30
+    machine.last_input = machine.human_input_at = time.monotonic() - 10
+    machine.last_output = time.monotonic() - 10
+    end = time.time() + timeout
+    while time.time() < end and not done():
+        r, _, _ = _select.select([machine.master], [], [], 0.016)
+        if r:
+            try:
+                data = os.read(machine.master, 65536)
+            except OSError:
+                break
+            if data:
+                machine._on_output(data)
+        machine.model_tick(time.monotonic())
+    assert done(), (seq, machine.alt_screen, machine.line,
+                    machine.watch_cooldown_until - time.monotonic(),
+                    machine.hold_until, machine.human_chars,
+                    bytes(machine.scrollback)[-2000:])
+
+m3 = mod.Machine()
+notes = pathlib.Path(tmp) / "notes.txt"
+drive(m3, [("nano notes.txt", True, 0.95),
+           ("potatoes are awesome", False, None),
+           ("<CTRL-X>", False, None),
+           ("y", False, None),
+           ("<ENTER>", False, None)],
+      lambda: notes.exists() and not m3.alt_screen)
+assert notes.read_text() == "potatoes are awesome", notes.read_text()
+print("pot-session e2e: scripted model opened nano, edited, "
+      "Ctrl-X saved file OK")
+
+drive(m3, [("sleep 30", True, 0.95),
+           ("<CTRL-C>", False, None),
+           ("echo alive-after-ctrl-c", True, 0.95)],
+      lambda: b"alive-after-ctrl-c" in bytes(m3.scrollback)
+      and bytes(m3.scrollback).count(b"alive-after-ctrl-c") >= 2)
+print("pot-session e2e: scripted model Ctrl-C'd its own sleep OK")
+
+# --- sudo password prompt trap: daemon Ctrl-Cs it, no human needed
+m3.password_rescue = 0.5
+drive(m3, [("printf '[sudo] password for guest: '; sleep 30",
+            True, 0.95),
+           ("echo free-again", True, 0.95)],
+      lambda: bytes(m3.scrollback).count(b"free-again") >= 2)
+os.kill(m3.pid, 9)
+print("pot-session e2e: sudo password prompt rescued by Ctrl-C OK")

@@ -49,6 +49,15 @@ fi
 sudo usermod --lock guest
 sudo gpasswd -d guest sudo >/dev/null 2>&1 || true
 sudo gpasswd -d guest adm >/dev/null 2>&1 || true
+# Sudo fails FAST for guest, never a password prompt: guest has no
+# password and no sudo rights, so a prompt is a trap the machine
+# sat in (2026-12-15). passwd_tries=0 kills the prompt; the only
+# NOPASSWD command is false — sudo for nothing, instantly.
+printf 'Defaults:guest passwd_tries=0, timestamp_timeout=0\nguest ALL=(ALL:ALL) NOPASSWD: /usr/bin/false\n' \
+  | sudo tee /etc/sudoers.d/guest-no-sudo >/dev/null
+sudo chmod 440 /etc/sudoers.d/guest-no-sudo
+sudo visudo -cf /etc/sudoers.d/guest-no-sudo >/dev/null \
+  || die "guest sudoers drop-in invalid"
 # Walls guest cannot read past. Jeremiah's SSH access is untouched.
 sudo chmod 700 /home/jeremiah
 sudo install -d -m 755 -o root -g jeremiah /etc/proof-of-trust
@@ -312,7 +321,10 @@ restart_if "$CHANGED_LLAMA" pot-llama.service
 # If this install came from a known commit, tell the updater so it
 # does not redo the same work on its first tick.
 if [ -n "${POT_COMMIT:-}" ]; then
-  sudo install -d -m 750 -o root -g jeremiah /var/lib/proof-of-trust
+  # 755, NOT 750: this dir holds the chain guest must read. A 750
+  # here locked guest out of its own memory (2026-12-15), verify
+  # then failed and rollback left the perms half-applied.
+  sudo install -d -m 755 -o jeremiah -g jeremiah /var/lib/proof-of-trust
   printf '{"commit": "%s"}\n' "$POT_COMMIT" | \
     sudo tee /var/lib/proof-of-trust/update-state.json >/dev/null
 fi
@@ -410,13 +422,31 @@ for i in $(seq 1 20); do
 done
 say "attach verified: prompt read as guest"
 # no cage, verified: guest reads its chain, writes its home;
-# Jeremiah's home (his keys) stays his.
+# Jeremiah's home (his keys) stays his. Re-assert perms here, at
+# the end, so nothing earlier in the install can leave them wrong.
+sudo install -d -m 755 -o jeremiah -g jeremiah /var/lib/proof-of-trust
 if [ -f /var/lib/proof-of-trust/chain.jsonl ]; then
+  sudo chown jeremiah:jeremiah /var/lib/proof-of-trust/chain.jsonl
+  sudo chmod 644 /var/lib/proof-of-trust/chain.jsonl
   sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl \
     || die "guest cannot read its own chain — cage is back"
+  # Readable, not writable: appends go through pot-web only, so
+  # the chain's integrity does not depend on the machine's mood.
+  if sudo -u guest test -w /var/lib/proof-of-trust/chain.jsonl; then
+    die "guest can write the chain — append integrity broken"
+  fi
 fi
 sudo -u guest test -w /home/guest \
   || die "guest cannot write its own home — cage is back"
+# Sudo must fail fast, no password prompt trap:
+if timeout 5 sudo -u guest sudo -n true 2>/dev/null; then
+  die "guest sudo succeeded — guest must not have sudo"
+fi
+sudo_out=$(timeout 5 sudo -u guest sudo true </dev/null 2>&1 || true)
+case "$sudo_out" in
+  *"[sudo] password"*) die "guest sudo still prompts for a password" ;;
+esac
+say "guest sudo fails fast, no password prompt"
 if sudo -u guest test -r /home/jeremiah; then
   die "guest can read /home/jeremiah — Jeremiah's keys must stay his"
 fi

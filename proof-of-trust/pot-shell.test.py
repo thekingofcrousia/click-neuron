@@ -16,14 +16,23 @@ toks=[T(" a",.9)]*5+[T(" b",.05),T(" c",.9)]
 out,ex,_=ps.gate_tokens(toks); assert out==" a"*5
 # transcript cleaning
 assert ps.clean_transcript(b"\x1b[01;32mguest@crousia\x1b[0m:~$ ls\r\nfile\r\n")==b"\x1b[01;32mguest@crousia\x1b[0m:~$ ls\r\nfile\r\n".decode()  # raw stream, no translation
-# interactive/full-screen/hanging: typed-only, never machine-executed
+# interactive/full-screen/hanging: EXECUTE through the newline
+# gate like everything else (brake removed 2026-12-15).
+# interactive_reason only names the room, for rescue attribution.
 for cmd in ["nano notes.txt", "vim x.py", "less /etc/hosts", "top",
             "man ls", "python3", "python", "node", "sleep 60",
             "tail -f log", "ping 8.8.8.8", "echo hi; nano x",
             "sudo nano /etc/hosts", "/usr/bin/vim x", "while true; do :; done"]:
     assert ps.interactive_reason(cmd), cmd
     out,ex,_=ps.gate_tokens([T(" "+cmd,.9),T("\n",.95)])
+    assert ex is True, (cmd,out,ex)
+    # ...but low newline confidence still only types it
+    out,ex,_=ps.gate_tokens([T(" "+cmd,.9),T("\n",.2)])
     assert ex is False, (cmd,out,ex)
+# Enter alone confirms a save prompt; unsure Enter is silence
+out,ex,_=ps.gate_tokens([T("\n",.9)]); assert out=="<ENTER>" and ex is False
+out,ex,_=ps.gate_tokens([T("<ENTER>",.9)]); assert out=="<ENTER>"
+out,ex,_=ps.gate_tokens([T("\n",.2)]); assert out==""
 for cmd in ["ls -la", "echo hi", "python3 script.py", "sleep 2",
             "tail -20 log", "ping -c 3 8.8.8.8", "cat file.txt",
             "git status", "journalctl -n 20"]:
@@ -38,7 +47,7 @@ assert b"guest@crousia" in clean
 assert ps.rescue_keys("nano x")==b"\x18"
 assert ps.rescue_keys("vim x")==b"\x1b:q!\r"
 assert ps.rescue_keys("less x")==b"q"
-print("pot-shell gate tests 5/5 + interactive/alt-screen rescue")
+print("pot-shell gate tests 5/5 + interactive executes, alt-screen")
 
 # control keys are their own tokens; ^ is just a caret
 out,ex,_=ps.gate_tokens([T("<CTRL-C>",.9),T(" echo",.9),T(" ^C",.9),T("\n",.9)])

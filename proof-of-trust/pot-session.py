@@ -19,7 +19,9 @@ Password content is never recorded: timing/length only at prompts.
 import fcntl
 import importlib.util
 import json
+import hashlib
 import os
+import re
 import pty
 import select
 import signal
@@ -77,6 +79,10 @@ class Machine:
         self.last_t = None
         self.human_chars = 0
         self.hold_until = 0
+        self.hold_until_at = 0.0
+        self.watch_cooldown_until = 0.0
+        self.last_watch_hash = None
+        self.need_human = False  # one thought per human pause
         self.machine_queue = []
         self.machine_execute = False
         self.machine_newline_prob = None
@@ -149,11 +155,23 @@ class Machine:
         except OSError:
             pass
 
+    # Terminal chatter is not a human: xterm focus in/out, device
+    # attribute and cursor-position replies arrive on their own and
+    # once reset the pause timer forever (and rang bells into the
+    # transcript), so the model never saw a pause. Strip them before
+    # the PTY and never count them as input.
+    CHATTER = re.compile(
+        rb"\x1b\[[IO]|\x1b\[\?[0-9;]*c|\x1b\[[0-9;]*R|\x1b\[>[0-9;]*c")
+
     # -- human input --------------------------------------------------
     def human_input(self, data: bytes):
+        data = self.CHATTER.sub(b"", data)
+        if not data:
+            return
         now = time.monotonic()
         self.last_input = now
         self.human_input_at = now
+        self.need_human = False
         if self.machine_queue:
             first = data[:1].decode("utf-8", "ignore")
             if self.machine_queue and self.machine_queue[0] == first:
@@ -192,6 +210,7 @@ class Machine:
                         self.machine_queue = []
                         self.machine_execute = False
                         self.hold_until = self.human_chars + 40
+                        self.hold_until_at = now + 90
             elif ch in "\x03\x15":
                 self.line, self.intervals = [], []
                 self.machine_queue = []
@@ -214,19 +233,22 @@ class Machine:
     # -- the model, in the pause --------------------------------------
     def _fetch_worker(self, text):
         try:
-            self.fetch_result["value"] = ps.ask_model(text)
+            self.fetch_result["value"] = ps.ask_model_diag(text)
             slot_action("save")
         except Exception as e:
-            self.fetch_result["value"] = ("", False, None)
-            self.fetch_result["error"] = repr(e)
+            self.fetch_result["value"] = ("", False, None,
+                                          {"error": repr(e)[:200]})
         finally:
             self.fetching.set()
 
     def model_tick(self, now):
         if self.fetch_result.get("value") is not None and self.fetching.is_set():
-            text, execute, nprob = self.fetch_result.pop("value")
+            text, execute, nprob, diag = self.fetch_result.pop("value")
             self.fetching.clear()
-            if text and self.human_input_at <= self.fetch_invited_at:
+            if self.human_input_at > self.fetch_invited_at:
+                self.log.append("guest", "machine_watch", {
+                    "decision": "discarded_human_typed", **diag})
+            elif text:
                 self.machine_queue = list(text)
                 self.machine_execute = execute
                 self.machine_newline_prob = nprob
@@ -234,6 +256,15 @@ class Machine:
                 self.log.append("guest", "machine_typed", {
                     "text": text[:200], "execute": execute,
                     "newline_prob": nprob})
+                self.log.append("guest", "machine_watch", {
+                    "decision": "typed", **diag})
+            else:
+                # Silence must explain itself in the chain, and must
+                # not refetch the same transcript in a hot loop.
+                self.watch_cooldown_until = now + 20
+                self.log.append("guest", "machine_watch", {
+                    "decision": "error" if "error" in diag else "gate_empty",
+                    **diag})
         if self.machine_queue and now >= self.next_machine_at:
             if now - self.last_input < 0.4:
                 self.machine_queue = []
@@ -244,24 +275,39 @@ class Machine:
                 if ch >= " ":
                     self.line.append((ch, "machine"))
                 self.next_machine_at = now + 0.09
-                if not self.machine_queue and self.machine_execute:
-                    os.write(self.master, b"\r")
-                    self._finish_line()
-                    self.machine_execute = False
-                    self.last_input = now  # output settles; no chain-reaction
+                if not self.machine_queue:
+                    # One thought per human pause: no chain-reaction
+                    # typing until a human speaks again.
+                    self.need_human = True
+                    if self.machine_execute:
+                        os.write(self.master, b"\r")
+                        self._finish_line()
+                        self.machine_execute = False
+                    self.last_input = now
         elif (self.model_enabled and not self.machine_queue
               and not self.fetching.is_set()
-              and self.human_chars >= self.hold_until
+              and not self.need_human
+              and now >= self.watch_cooldown_until
+              and (self.human_chars >= self.hold_until
+                   or now >= self.hold_until_at)
               and now - self.last_input >= self.pause_needed
-              and now - self.last_output >= 0.8
+              and (now - self.last_output >= 0.8
+                   or now - self.last_input >= self.pause_needed + 4)
               and len(self.transcript) > 20):
+            text = ps.clean_transcript(bytes(self.transcript))
+            digest = hashlib.sha256(text[-2000:].encode()).hexdigest()
+            if digest == self.last_watch_hash:
+                self.watch_cooldown_until = now + 20
+                return
+            self.last_watch_hash = digest
             self.fetching.set()
             self.fetch_result.clear()
             threading.Thread(
-                target=self._fetch_worker,
-                args=(ps.clean_transcript(bytes(self.transcript)),),
+                target=self._fetch_worker, args=(text,),
                 daemon=True).start()
             self.fetch_invited_at = self.last_input
+            self.log.append("guest", "machine_watch", {
+                "decision": "called", "transcript_chars": len(text)})
 
     # -- main loop ------------------------------------------------------
     def serve(self):

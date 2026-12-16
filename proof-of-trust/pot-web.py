@@ -379,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
 
 RECORD_KINDS = {"guest_session_start", "guest_session_end",
                 "command", "password_prompt", "self_update",
-                "machine_typed"}
+                "machine_typed", "machine_watch"}
 
 
 def record_socket_server():
@@ -490,6 +490,23 @@ def _record_conn(conn):
                             "newline_prob": data.get("newline_prob")
                             if isinstance(data.get("newline_prob"),
                                           (int, float)) else None})
+                    elif kind == "machine_watch":
+                        # Watcher decisions, so silence is debuggable
+                        # from the chain with no SSH. Capped fields.
+                        log.append("guest", "machine_watch", {
+                            "decision": str(data.get("decision", ""))[:30],
+                            "window_avg": data.get("window_avg")
+                            if isinstance(data.get("window_avg"),
+                                          (int, float)) else None,
+                            "first_probs": [float(x) for x in
+                                            (data.get("first_probs") or [])[:5]
+                                            if isinstance(x, (int, float))],
+                            "tokens": int(data.get("tokens", 0))
+                            if isinstance(data.get("tokens"), (int, float))
+                            else 0,
+                            "error": str(data.get("error", ""))[:200],
+                            "content_head": str(
+                                data.get("content_head", ""))[:80]})
                     elif kind == "password_prompt":
                         # timing only, never content — hard line
                         log.append("guest", "password_prompt", {

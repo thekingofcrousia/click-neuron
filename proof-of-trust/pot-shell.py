@@ -91,6 +91,13 @@ def clean_transcript(raw: bytes) -> str:
     text = raw.decode("utf-8", "replace")
     text = ANSI.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
     text = "".join(c for c in text if c >= " " or c in "\n\t")
+    # Attach-client chatter is not the machine's stream: waking
+    # banners and bell spam once polluted the persistent transcript
+    # until the model no longer knew what it was continuing.
+    lines = [ln for ln in text.split("\n")
+             if "the machine is waking up" not in ln]
+    text = "\n".join(lines)
+    text = re.sub(r"\n{3,}", "\n\n", text)
     return text
 
 def gate_tokens(toks):
@@ -138,6 +145,43 @@ def gate_tokens(toks):
         if len(out) > 200:
             break
     return out, False, None
+
+def gate_diag(toks):
+    """First-window average confidence — why the gate said no."""
+    probs = []
+    for t in toks:
+        tok = t.get("token") or ""
+        if tok.strip() == "" and "\n" not in tok:
+            continue
+        if "\n" in tok:
+            break
+        lp = t.get("logprob")
+        if not isinstance(lp, (int, float)):
+            break
+        probs.append(round(math.exp(lp), 3))
+        if len(probs) >= GATE["window"]:
+            break
+    return {"first_probs": probs,
+            "window_avg": round(sum(probs) / len(probs), 3) if probs else None,
+            "tokens": len(toks)}
+
+def ask_model_diag(transcript: str):
+    """ask_model + diagnostics, so silence is never unexplained."""
+    body = json.dumps({
+        "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 3,
+        "temperature": 0.5, "post_sampling_probs": False,
+        "cache_prompt": True, "id_slot": 0,
+        "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
+    req = urllib.request.Request(
+        "http://127.0.0.1:8080/completion", data=body,
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        j = json.load(r)
+    toks = j.get("completion_probabilities") or []
+    text, execute, nprob = gate_tokens(toks)
+    diag = gate_diag(toks)
+    diag["content_head"] = str(j.get("content", ""))[:80]
+    return text, execute, nprob, diag
 
 def ask_model(transcript: str):
     body = json.dumps({

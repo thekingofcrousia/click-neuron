@@ -96,6 +96,18 @@ class Machine:
         self.model_enabled = not os.environ.get("POT_NO_MODEL")
         self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "2.5"))
         self.secret_keys, self.secret_intervals, self.secret_start = 0, [], None
+        # Alternate-screen (full-screen app) tracking + rescue. The
+        # model typed itself into nano and stuck there (2026-12-15);
+        # if a machine-executed command opens an editor/pager, the
+        # daemon walks it back out. Human-opened editors are theirs.
+        self.alt_screen = False
+        self.alt_since = 0.0
+        self.alt_origin = None       # origin of command that entered
+        self.alt_command = ""
+        self.rescue_at = 0.0
+        self.rescue_stage = 0
+        self.last_command = ("", "human", 0.0, "human")
+        self.rescue_grace = float(os.environ.get("POT_RESCUE_GRACE", "3"))
         self.running = True
         self._load_transcript()
         self.pid, self.master = self._spawn_shell()
@@ -109,6 +121,10 @@ class Machine:
         except OSError:
             data = b""
         if data:
+            # Never replay a dead editor onto a fresh browser: if the
+            # saved screen died inside nano/vim/less, cut it there.
+            # The fresh shell's prompt lands on the normal screen.
+            data = ps.sanitize_restored(data)
             self.scrollback.extend(data)
             self.transcript.extend(data)
 
@@ -172,6 +188,12 @@ class Machine:
         self.last_input = now
         self.human_input_at = now
         self.need_human = False
+        if self.alt_screen and self.alt_origin in ("machine", "mixed"):
+            # Human is poking at the stuck editor: give them a few
+            # seconds to get out themselves, but rescue anyway by
+            # the cap — nobody stays stuck in the model's nano.
+            self.rescue_at = min(max(self.rescue_at, now + 5),
+                                 self.alt_since + 15)
         if self.machine_queue:
             first = data[:1].decode("utf-8", "ignore")
             if self.machine_queue and self.machine_queue[0] == first:
@@ -219,16 +241,108 @@ class Machine:
                 self.line.append((ch, "human"))
                 self.human_chars += 1
 
-    def _finish_line(self):
+    def _finish_line(self, by="human"):
         text = "".join(c for c, _ in self.line)
         origins = {o for _, o in self.line}
         origin = ("machine" if origins == {"machine"}
                   else "mixed" if "machine" in origins else "human")
         if text.strip():
+            self.last_command = (text, origin, time.monotonic(), by)
             self.log.append("guest", "command", {
                 "text": text, "origin": origin,
                 "intervals_ms": [round(i, 2) for i in self.intervals]})
         self.line, self.intervals = [], []
+
+    # -- alternate screen + rescue ------------------------------------
+    def _on_output(self, data: bytes):
+        """Shell output: persist, broadcast, track full-screen apps."""
+        was_alt = self.alt_screen
+        self.alt_screen = ps.alt_screen_after(data, self.alt_screen)
+        now = time.monotonic()
+        if self.alt_screen and not was_alt:
+            cmd, origin, at, by = self.last_command
+            # Rescue only what the MACHINE executed. A human pressing
+            # Enter on a machine-typed nano chose it; leave them be.
+            origin = "machine" if by == "machine" else "human"
+            # Attribute entry to the command just executed; stale
+            # attribution (old command) counts as unknown/human.
+            if now - at > 10:
+                cmd, origin = "", "human"
+            self.alt_since = now
+            self.alt_origin = origin
+            self.alt_command = cmd
+            self.rescue_stage = 0
+            self.rescue_at = now + self.rescue_grace
+            # Never model-type into an editor.
+            self.machine_queue = []
+            self.machine_execute = False
+            self.log.append("guest", "machine_watch", {
+                "decision": "alt_screen_entered",
+                "content_head": cmd[:80],
+                "blocked": origin})
+        elif was_alt and not self.alt_screen:
+            if self.rescue_stage:
+                self.log.append("guest", "machine_watch", {
+                    "decision": "rescued",
+                    "content_head": self.alt_command[:80],
+                    "blocked": f"stage{self.rescue_stage}"})
+            self.alt_origin = None
+            self.alt_command = ""
+            self.rescue_stage = 0
+            self.need_human = True  # let the prompt settle; no pounce
+            self.last_input = now
+        self.scrollback.extend(data)
+        del self.scrollback[:-SCROLLBACK_CAP]
+        self.transcript.extend(data)
+        del self.transcript[:-16384]
+        self._persist(data)
+        self.last_output = now
+        self._broadcast(data)
+
+    def rescue_tick(self, now):
+        """Walk the machine out of a full-screen app it opened.
+        Staged: polite exit keys, then save-prompt answer + Ctrl-C,
+        then SIGTERM/SIGKILL to the foreground process group. The
+        prompt always comes back. Human-opened editors untouched;
+        human Ctrl-C always passes through as normal input."""
+        if not self.alt_screen:
+            return
+        if self.alt_origin not in ("machine", "mixed"):
+            return
+        if now < self.rescue_at:
+            return
+        self.rescue_stage += 1
+        stage = self.rescue_stage
+        try:
+            if stage == 1:
+                os.write(self.master, ps.rescue_keys(self.alt_command))
+            elif stage == 2:
+                # nano save prompt ("Save modified buffer?") -> No;
+                # then Ctrl-C for anything still holding on.
+                os.write(self.master, b"n\x03")
+            else:
+                try:
+                    fg = os.tcgetpgrp(self.master)
+                except OSError:
+                    fg = None
+                if fg and fg != os.getpgrp():
+                    os.killpg(fg, signal.SIGTERM if stage == 3
+                              else signal.SIGKILL)
+                if stage >= 5:
+                    # Give up gracefully; chain says so, human Ctrl-C
+                    # and the next restart (sanitized restore) remain.
+                    self.log.append("guest", "machine_watch", {
+                        "decision": "rescue_failed",
+                        "content_head": self.alt_command[:80]})
+                    self.alt_origin = None
+                    return
+        except OSError:
+            pass
+        self.log.append("guest", "machine_watch", {
+            "decision": "rescue_attempt",
+            "content_head": self.alt_command[:80],
+            "blocked": f"stage{stage}"})
+        self.rescue_at = now + 2
 
     # -- the model, in the pause --------------------------------------
     def _fetch_worker(self, text):
@@ -242,10 +356,14 @@ class Machine:
             self.fetching.set()
 
     def model_tick(self, now):
+        self.rescue_tick(now)
         if self.fetch_result.get("value") is not None and self.fetching.is_set():
             text, execute, nprob, diag = self.fetch_result.pop("value")
             self.fetching.clear()
-            if self.human_input_at > self.fetch_invited_at:
+            if self.alt_screen:
+                self.log.append("guest", "machine_watch", {
+                    "decision": "discarded_alt_screen", **diag})
+            elif self.human_input_at > self.fetch_invited_at:
                 self.log.append("guest", "machine_watch", {
                     "decision": "discarded_human_typed", **diag})
             elif text:
@@ -266,7 +384,10 @@ class Machine:
                     "decision": "error" if "error" in diag else "gate_empty",
                     **diag})
         if self.machine_queue and now >= self.next_machine_at:
-            if now - self.last_input < 0.4:
+            if self.alt_screen:
+                self.machine_queue = []
+                self.machine_execute = False
+            elif now - self.last_input < 0.4:
                 self.machine_queue = []
                 self.machine_execute = False
             else:
@@ -280,11 +401,23 @@ class Machine:
                     # typing until a human speaks again.
                     self.need_human = True
                     if self.machine_execute:
-                        os.write(self.master, b"\r")
-                        self._finish_line()
+                        # Defense in depth: even if the gate said
+                        # execute, interactive/hanging commands are
+                        # typed-only. Human may still press Enter.
+                        line_text = "".join(c for c, _ in self.line)
+                        reason = ps.interactive_reason(line_text)
+                        if reason:
+                            self.log.append("guest", "machine_watch", {
+                                "decision": "blocked_execute",
+                                "content_head": line_text[:80],
+                                "blocked": reason})
+                        else:
+                            os.write(self.master, b"\r")
+                            self._finish_line(by="machine")
                         self.machine_execute = False
                     self.last_input = now
         elif (self.model_enabled and not self.machine_queue
+              and not self.alt_screen
               and not self.fetching.is_set()
               and not self.need_human
               and now >= self.watch_cooldown_until
@@ -356,13 +489,7 @@ class Machine:
                             pass
                         self.pid, self.master = self._spawn_shell()
                         continue
-                    self.scrollback.extend(data)
-                    del self.scrollback[:-SCROLLBACK_CAP]
-                    self.transcript.extend(data)
-                    del self.transcript[:-16384]
-                    self._persist(data)
-                    self.last_output = time.monotonic()
-                    self._broadcast(data)
+                    self._on_output(data)
                 else:
                     try:
                         data = src.recv(65536)

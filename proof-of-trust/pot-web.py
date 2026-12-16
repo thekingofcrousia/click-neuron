@@ -505,6 +505,7 @@ def _record_conn(conn):
                             if isinstance(data.get("tokens"), (int, float))
                             else 0,
                             "error": str(data.get("error", ""))[:200],
+                            "blocked": str(data.get("blocked", ""))[:60],
                             "content_head": str(
                                 data.get("content_head", ""))[:80]})
                     elif kind == "password_prompt":

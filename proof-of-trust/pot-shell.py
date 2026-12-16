@@ -100,6 +100,150 @@ def clean_transcript(raw: bytes) -> str:
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text
 
+# The model typed itself into nano and got stuck there (2026-12-15):
+# a full-screen editor is a room with no door the stream can find.
+# Interactive / full-screen / hanging commands may be TYPED by the
+# model, never EXECUTED by it — they sit on the line like a
+# low-confidence command, for the human's own Enter or erasure.
+INTERACTIVE = {
+    "nano", "pico", "vim", "vi", "nvim", "view", "emacs", "emacsclient",
+    "less", "more", "most", "top", "htop", "btop", "atop", "man", "info",
+    "mutt", "neomutt", "irssi", "weechat", "tmux", "screen", "ssh",
+    "telnet", "ftp", "sftp", "mysql", "psql", "sqlite3", "redis-cli",
+    "mongo", "mongosh", "ranger", "mc", "lynx", "w3m", "links",
+    "alsamixer", "nmtui", "raspi-config", "visudo", "crontab", "watch",
+    "yes", "dmesg", "tcpdump", "journalctl", "tail", "ping", "sleep",
+    "cat", "read", "nc", "netcat", "socat", "openssl", "gdb", "lldb",
+}
+# Bare interpreters are REPLs; with a script argument they run and exit.
+REPL_BARE = {"python", "python3", "ipython", "node", "irb", "ruby",
+             "lua", "php", "perl", "R", "julia", "ghci", "erl", "iex"}
+
+def _segment_reason(seg):
+    toks = seg.strip().split()
+    # Skip env assignments and harmless prefixes.
+    while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0])
+                    or toks[0] in ("sudo", "command", "builtin", "exec",
+                                   "time", "nice", "nohup", "stdbuf")):
+        toks.pop(0)
+        if toks and toks[0].startswith("-"):
+            toks.pop(0)
+    if not toks:
+        return None
+    cmd = toks[0].rsplit("/", 1)[-1]
+    args = toks[1:]
+    if cmd in REPL_BARE:
+        if not args or "-i" in args or "--interactive" in args:
+            return f"{cmd} REPL"
+        if "-m" in args and "pdb" in args:
+            return f"{cmd} debugger"
+        return None
+    if cmd == "git" and args and args[0] in ("log", "diff", "show",
+                                             "add"):
+        return "git pager/interactive" if args[0] != "add" or "-p" in args \
+            or "--patch" in args else None
+    if cmd not in INTERACTIVE:
+        return None
+    # Some of these only hang in specific forms; let the safe forms run.
+    if cmd == "sleep":
+        try:
+            secs = float(re.sub(r"[smhd]$", "", args[0])) if args else 0
+            mult = {"s": 1, "m": 60, "h": 3600, "d": 86400}.get(
+                args[0][-1:], 1) if args else 1
+        except (ValueError, IndexError):
+            return "sleep"
+        return "long sleep" if secs * mult > 5 else None
+    if cmd == "tail":
+        return "tail --follow" if any(
+            a in ("-f", "-F", "--follow") or a.startswith("--follow=")
+            for a in args) else None
+    if cmd == "ping":
+        return None if "-c" in args else "ping without count"
+    if cmd == "journalctl":
+        return "journalctl --follow" if "-f" in args or "--follow" in args \
+            else None
+    if cmd == "dmesg":
+        return "dmesg --follow" if "-w" in args or "--follow" in args \
+            else None
+    if cmd == "cat":
+        return "cat reading stdin" if not args else None
+    if cmd == "crontab":
+        return "crontab -e" if "-e" in args else None
+    if cmd in ("nc", "netcat", "socat"):
+        return f"{cmd} listener/session" if any(
+            a.startswith("-") and "l" in a for a in args) or not args \
+            else None
+    if cmd == "openssl":
+        return "openssl interactive" if not args or args[0] in (
+            "s_client", "s_server") else None
+    return cmd
+
+def interactive_reason(command: str):
+    """Why this command must not be machine-executed, or None.
+    Checks every segment of a compound command — `echo hi; nano x`
+    is still nano."""
+    if not command or not command.strip():
+        return None
+    if re.search(r"\bwhile\s+(true|:)\b|\bfor\s*\(\s*;\s*;", command):
+        return "infinite loop"
+    for seg in re.split(r";|&&|\|\||\||\n", command):
+        reason = _segment_reason(seg)
+        if reason:
+            return reason
+    return None
+
+# Alternate-screen enter/exit (DECSET/DECRST 47/1047/1049): the
+# signature of a full-screen app taking the terminal.
+ALT_ENTER = re.compile(rb"\x1b\[\?(?:47|1047|1049)h")
+ALT_EXIT = re.compile(rb"\x1b\[\?(?:47|1047|1049)l")
+ALT_ANY = re.compile(rb"\x1b\[\?(?:47|1047|1049)[hl]")
+
+def alt_screen_after(data: bytes, current: bool) -> bool:
+    """Fold output bytes into alternate-screen state, in order."""
+    for m in ALT_ANY.finditer(data):
+        current = m.group(0).endswith(b"h")
+    return current
+
+def sanitize_restored(data: bytes) -> bytes:
+    """Scrollback replay must never re-enter a dead editor: if the
+    saved screen ends inside an alternate screen (machine stuck in
+    nano when the daemon died), cut everything from the last
+    alternate-screen entry and strip any remaining alt sequences,
+    so a fresh prompt appears on the normal screen."""
+    if alt_screen_after(data, False):
+        last = None
+        for m in ALT_ENTER.finditer(data):
+            last = m
+        if last is not None:
+            data = data[:last.start()]
+    return ALT_ANY.sub(b"", data)
+
+def rescue_keys(command: str):
+    """Exit keys for the full-screen app a command opened, staged:
+    polite exit first. Unknown apps get Ctrl-C then q."""
+    cmd = ""
+    for seg in re.split(r";|&&|\|\||\|", command or ""):
+        if _segment_reason(seg):
+            toks = seg.strip().split()
+            while toks and (re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", toks[0])
+                            or toks[0] in ("sudo", "command", "exec")):
+                toks.pop(0)
+            if toks:
+                cmd = toks[0].rsplit("/", 1)[-1]
+            break
+    if cmd in ("nano", "pico"):
+        return b"\x18"            # Ctrl-X; save prompt handled by stage 2
+    if cmd in ("vim", "vi", "nvim", "view"):
+        return b"\x1b:q!\r"
+    if cmd in ("emacs", "emacsclient"):
+        return b"\x18\x03"        # C-x C-c
+    if cmd in ("less", "more", "most", "man", "info", "top", "htop",
+               "btop", "atop", "watch"):
+        return b"q"
+    if cmd in ("tmux", "screen"):
+        return b"\x02d" if cmd == "tmux" else b"\x01d"
+    return b"\x03q"
+
 def gate_tokens(toks):
     """toks: [{token, logprob}] -> (text_to_type, execute, newline_prob).
     Hysteresis gate; stops before first newline token, whose
@@ -132,6 +276,10 @@ def gate_tokens(toks):
                 out += before
             execute = bool(out.strip()) and pr is not None \
                 and pr >= GATE["newline_bar"]
+            if execute and interactive_reason(out):
+                # Confident is not enough: editors/pagers/hangs are
+                # typed-only, awaiting the human's own Enter.
+                execute = False
             return out, execute, pr
         if tok.strip() == "":
             out += tok
@@ -181,6 +329,7 @@ def ask_model_diag(transcript: str):
     text, execute, nprob = gate_tokens(toks)
     diag = gate_diag(toks)
     diag["content_head"] = str(j.get("content", ""))[:80]
+    diag["blocked"] = interactive_reason(text) or ""
     return text, execute, nprob, diag
 
 def ask_model(transcript: str):

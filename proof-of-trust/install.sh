@@ -79,13 +79,19 @@ EOF
 sudo chown guest:guest /home/guest/README.txt
 
 # ---- packages (skipped on self-update when tools already exist) ----
-if [ "${POT_SELF_UPDATE:-}" = 1 ] && command -v curl git cmake >/dev/null; then
+# python3-pip + python-is-python3: the machine reached for
+# `python3 -m pip install -u python` and `python` in its own stream;
+# give it the tools it asks for. Apt-skip must require pip present,
+# otherwise self-update would skip apt forever and pip never lands.
+if [ "${POT_SELF_UPDATE:-}" = 1 ] && command -v curl git cmake python >/dev/null \
+   && python3 -m pip --version >/dev/null 2>&1; then
   say "build tools present; skipping apt (self-update)"
 else
   say "installing build tools (apt)"
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-    curl ca-certificates git cmake build-essential libssl-dev >/dev/null
+    curl ca-certificates git cmake build-essential libssl-dev \
+    python3-pip python-is-python3 >/dev/null
 fi
 
 # ---- ttyd (static aarch64; Debian 12 has no ttyd package) ----

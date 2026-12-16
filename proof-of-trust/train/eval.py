@@ -17,9 +17,11 @@ Promote only if score improves and 2+2 still passes.
 Rollback is keeping the old GGUF — never overwrite it.
 """
 import argparse
+import http.client
 import json
 import math
 import sys
+import time
 import urllib.request
 
 PROBES = [
@@ -40,11 +42,28 @@ def complete(base, prompt, n_predict):
     body = json.dumps({"prompt": prompt, "n_predict": n_predict,
                        "temperature": 0, "n_probs": 10,
                        "post_sampling_probs": False}).encode()
-    req = urllib.request.Request(base.rstrip("/") + "/completion",
-                                 data=body,
-                                 headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return json.loads(r.read())
+    # Cloudflare in front of crousia.com 403s the default
+    # Python-urllib user-agent, and larger responses sometimes
+    # lose their tail through a proxy (IncompleteRead, verified
+    # 2026-12-16; curl read the same payload clean, and a retry
+    # usually lands). Name ourselves plainly, close each
+    # connection, retry a truncated read a few times spaced
+    # out for the endpoint's rate limit.
+    last = None
+    for attempt in range(4):
+        if attempt:
+            time.sleep(6)
+        req = urllib.request.Request(
+            base.rstrip("/") + "/completion", data=body,
+            headers={"Content-Type": "application/json",
+                     "User-Agent": "crousia-eval/1.0",
+                     "Connection": "close"})
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return json.loads(r.read())
+        except http.client.IncompleteRead as e:
+            last = e
+    raise last
 
 
 def entropy_bits(probs):

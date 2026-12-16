@@ -14,7 +14,13 @@ on streams that do.
    input and output one stream, `<CTRL-C>` tokens, `<WAIT>`
    for pauses. Casts are their authors' work; keep the
    sample modest, attribution rides in the source field.
-2. **The chain** — Jeremiah's own stream, the only dataset
+2. **Control drills** — `control_examples.py`, honest labeled
+   drills (`source="control-drills"`, weight 2): nano write →
+   `<CTRL-X>` → save prompt → prompt returns; long-running
+   process → `<CTRL-C>` → prompt returns. Added 2026-12-16
+   after the first asciinema LoRA tied 1/3 and never emitted
+   either token. Append to examples.jsonl before training.
+3. **The chain** — Jeremiah's own stream, the only dataset
    with his tempo. `chain_to_stream.py` runs where the chain
    lives and writes examples locally. **Nothing uploads the
    chain anywhere.** Human stream primary, machine-typed

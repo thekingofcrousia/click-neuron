@@ -27,10 +27,16 @@ import json
 
 def load_examples(path):
     rows = [json.loads(l) for l in open(path, encoding="utf-8") if l.strip()]
-    print(f"{len(rows)} examples, "
+    # Honor the weight field (chain x5, control drills x2) by
+    # repetition. It was silently ignored before 2026-12-16, so
+    # weighted examples trained at weight 1 like everything else.
+    weighted = []
+    for r in rows:
+        weighted.extend([r] * max(1, round(r.get("weight", 1.0))))
+    print(f"{len(rows)} examples ({len(weighted)} after weighting), "
           f"{sum(len(r['text']) for r in rows)} chars, "
           f"sources: {sorted({r['source'].split(':')[0] for r in rows})}")
-    return rows
+    return weighted
 
 
 def main():

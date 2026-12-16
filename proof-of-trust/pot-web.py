@@ -15,7 +15,8 @@ is unguarded, because a guard would contradict the proof.
                rate-limited + token-capped so one visitor cannot
                pin the CPU forever; requests enter the chain
   /chain-head  hash-chain head (text)
-  /chain-info  {head, records} JSON for the front page
+  /chain-info  {head, records, applied_commit, last_update,
+               watcher} JSON — no-SSH debugging from outside
 
 Guest sessions record through a Unix socket into this daemon, so
 guest never reads or writes chain state directly. Auth headers and

@@ -610,10 +610,17 @@ def main() -> int:
     except Exception:
         pass
     signal.signal(signal.SIGWINCH, lambda *_: None)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+    signal.signal(signal.SIGTSTP, signal.SIG_IGN)
 
     old = termios.tcgetattr(0)
     raw = termios.tcgetattr(0)
-    raw[3] &= ~(termios.ICANON | termios.ECHO)
+    # ISIG off: Ctrl-C byte goes to the shell PTY as SIGINT to
+    # its foreground process, not to this wrapper (2026-12-15).
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG
+                | termios.IEXTEN)
+    raw[0] &= ~(termios.IXON | termios.ICRNL)
     raw[6][termios.VMIN] = 1
     raw[6][termios.VTIME] = 0
     termios.tcsetattr(0, termios.TCSANOW, raw)

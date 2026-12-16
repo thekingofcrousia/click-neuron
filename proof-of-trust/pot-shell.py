@@ -39,6 +39,10 @@ class SocketRecorder:
 
     def __init__(self):
         self.sock = None
+        self._retry_at = 0.0
+        self._connect()
+
+    def _connect(self):
         try:
             self.sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
             self.sock.settimeout(5)
@@ -53,13 +57,31 @@ class SocketRecorder:
         elif kind == "ssh_session_end":
             kind = "guest_session_end"
             data = {}
+        # Reconnect, never give up forever: the record connection
+        # once died on a 30s idle timeout and every watcher
+        # decision after that vanished from the chain, so silence
+        # had no explanation anywhere (2026-12-15). Retry at most
+        # every 5s so a down pot-web cannot stall the stream.
         if self.sock is None:
-            return
+            if time.monotonic() < self._retry_at:
+                return
+            self._retry_at = time.monotonic() + 5
+            self._connect()
+            if self.sock is None:
+                return
         try:
             self.sock.sendall((json.dumps(
                 {"kind": kind, "data": data or {}}) + "\n").encode())
         except OSError:
             self.sock = None
+            self._retry_at = time.monotonic() + 1
+            self._connect()
+            if self.sock is not None:
+                try:
+                    self.sock.sendall((json.dumps(
+                        {"kind": kind, "data": data or {}}) + "\n").encode())
+                except OSError:
+                    self.sock = None
 
 
 def secret_mode(fd: int) -> bool:
@@ -312,6 +334,20 @@ def alt_screen_after(data: bytes, current: bool) -> bool:
         current = m.group(0).endswith(b"h")
     return current
 
+# Clear screen (clear command, Ctrl-L redraw): ESC[2J / ESC[3J,
+# or RIS full reset. Replay must respect it — reconnecting after
+# `clear` once replayed all pre-clear history (2026-12-15). The
+# transcript and chain keep the full record; only the screen
+# replay starts after the last clear.
+CLEAR_SEQ = re.compile(rb"\x1b\[[23]J|\x1bc")
+
+def after_last_clear(data: bytes) -> bytes:
+    """Screen replay bytes: everything after the last clear."""
+    last = None
+    for m in CLEAR_SEQ.finditer(data):
+        last = m
+    return data[last.end():] if last else data
+
 def sanitize_restored(data: bytes) -> bytes:
     """Scrollback replay must never re-enter a dead editor: if the
     saved screen ends inside an alternate screen (machine stuck in
@@ -493,16 +529,16 @@ def model_context(transcript: str) -> str:
     lines = transcript.splitlines(keepends=True)
     out, block = [], []
     def flush():
-        if len(block) > 8:
-            out.extend(block[:3])
-            out.append(f"[... {len(block)-6} lines ...]\n")
-            out.extend(block[-3:])
+        if len(block) > 6:
+            out.extend(block[:2])
+            out.append(f"[... {len(block)-4} lines ...]\n")
+            out.extend(block[-2:])
         else:
             out.extend(block)
         block.clear()
     for ln in lines:
-        if len(ln) > 400:
-            ln = ln[:200] + " [...] " + ln[-180:]
+        if len(ln) > 160:
+            ln = ln[:80] + " [...] " + ln[-70:]
         if "guest@crousia" in ln and "$" in ln:
             flush(); out.append(ln)
         else:
@@ -513,8 +549,12 @@ def model_context(transcript: str) -> str:
 def _ask_body(transcript: str):
     # n_probs 10: entropy needs the distribution, not just top-3.
     # Temperature 0: typed token = top token, gate and act agree.
+    # n_predict 24, not 60: no streaming, so the human waits for
+    # the whole generation before the first typed character. At
+    # ~14 tok/s, 60 tokens is a 4s+ silence after the pause; the
+    # gate decides on the first few tokens anyway.
     return json.dumps({
-        "prompt": model_context(transcript), "n_predict": 60, "n_probs": 10,
+        "prompt": model_context(transcript), "n_predict": 24, "n_probs": 10,
         "temperature": 0, "post_sampling_probs": False,
         "cache_prompt": True, "id_slot": 0,
         "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
@@ -584,10 +624,17 @@ def main() -> int:
     except Exception:
         pass
     signal.signal(signal.SIGWINCH, lambda *_: None)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+    signal.signal(signal.SIGTSTP, signal.SIG_IGN)
 
     old = termios.tcgetattr(0)
     raw = termios.tcgetattr(0)
-    raw[3] &= ~(termios.ICANON | termios.ECHO)
+    # ISIG off: Ctrl-C byte goes to the shell PTY as SIGINT to
+    # its foreground process, not to this wrapper (2026-12-15).
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG
+                | termios.IEXTEN)
+    raw[0] &= ~(termios.IXON | termios.ICRNL)
     raw[6][termios.VMIN] = 1
     raw[6][termios.VTIME] = 0
     termios.tcsetattr(0, termios.TCSANOW, raw)

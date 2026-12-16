@@ -126,9 +126,40 @@ def systemctl(*args):
                           text=True, timeout=120)
 
 
+SESSION_SOCK = os.environ.get(
+    "POT_SESSION_SOCKET",
+    "/var/lib/proof-of-trust-guest/session.sock")
+
+
+def session_healthy():
+    """Actually attach to the one session and read the prompt.
+    ttyd answering HTTP once masked a dead session daemon behind
+    'the machine is waking up' (2026-12-15)."""
+    for _ in range(20):
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(5)
+            s.connect(SESSION_SOCK)
+            s.sendall(b'{"rows": 24, "cols": 80}\n')
+            buf, end = b"", time.time() + 10
+            while b"guest@crousia" not in buf and time.time() < end:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                buf += chunk
+            s.close()
+            if b"guest@crousia" in buf:
+                return True
+        except OSError:
+            pass
+        time.sleep(1)
+    return False
+
+
 def healthy(services):
-    """Page + terminal answer after a restart. Model is never
-    restarted by a file-only update, so it is not checked here."""
+    """Page + terminal answer after a restart, and the session
+    daemon really attaches. Model is never restarted by a
+    file-only update, so it is not checked here."""
     checks = []
     if "pot-web.service" in services:
         checks.append("http://127.0.0.1/chain-head")
@@ -143,6 +174,8 @@ def healthy(services):
                 time.sleep(1)
         else:
             return False
+    if set(services) & {"pot-session.service", "pot-terminal.service"}:
+        return session_healthy()
     return True
 
 
@@ -175,6 +208,15 @@ def apply(sha, downloads, changed):
         # install.sh itself changed: let the new installer do the
         # whole job (units, timers, conditional restarts, verify),
         # pinned to this exact commit, as jeremiah like a manual run.
+        # Back up the units too: rolling back files alone once left
+        # new units + new attach pointing at a dead session daemon
+        # (2026-12-15) — half-applied is worse than not applied.
+        unit_dir = Path("/etc/systemd/system")
+        unit_backup = {}
+        for unit in unit_dir.glob("pot-*.service"):
+            unit_backup[unit.name] = unit.read_bytes()
+        for unit in unit_dir.glob("pot-*.timer"):
+            unit_backup[unit.name] = unit.read_bytes()
         install_file("install.sh", downloads["install.sh"])
         env = dict(os.environ,
                    POT_RAW_BASE=RAW_TEMPLATE.format(sha=sha),
@@ -194,7 +236,14 @@ def apply(sha, downloads, changed):
         if r.returncode == 0:
             return "applied", "via install.sh"
         rollback(backup_dir, changed)
-        systemctl("restart", "pot-web.service", "pot-terminal.service")
+        for name, data in unit_backup.items():
+            (unit_dir / name).write_bytes(data)
+        systemctl("daemon-reload")
+        for svc in ("pot-web.service", "pot-session.service",
+                    "pot-terminal.service"):
+            systemctl("reset-failed", svc)
+        systemctl("restart", "pot-web.service", "pot-session.service",
+                  "pot-terminal.service")
         # Never truncate the reason: full tail to the journal,
         # ERROR lines + tail to the chain. A 300-char tail once
         # hid exactly which verify step failed (2026-12-15).
@@ -209,10 +258,12 @@ def apply(sha, downloads, changed):
         install_file(name, downloads[name])
     services = sorted({RESTARTS[n] for n in changed if n in RESTARTS})
     for svc in services:
+        systemctl("reset-failed", svc)  # clear start-limit-hit
         systemctl("restart", svc)
     if services and not healthy(services):
         rollback(backup_dir, changed)
         for svc in services:
+            systemctl("reset-failed", svc)
             systemctl("restart", svc)
         return "failed", "health check failed; rolled back"
     return "applied", ("restarted " + ",".join(services)) if services \

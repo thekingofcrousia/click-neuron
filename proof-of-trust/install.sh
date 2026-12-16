@@ -212,7 +212,10 @@ TemporaryFileSystem=/home/guest:size=256M,mode=1777
 # the real /home; /home/jeremiah does not exist in the namespace
 # and a bare entry fails the unit with 226/NAMESPACE).
 InaccessiblePaths=-/home/jeremiah -/var/lib/proof-of-trust -/etc/proof-of-trust
-ReadWritePaths=/home/guest -/run/proof-of-trust
+# /var/lib/proof-of-trust-guest holds session.sock (guest-owned);
+# attach must see it inside this namespace. The dir is created by
+# install before units start, so the bind is real, not '-'-skipped.
+ReadWritePaths=/home/guest -/run/proof-of-trust /var/lib/proof-of-trust-guest
 IPAddressAllow=localhost
 IPAddressDeny=any
 MemoryMax=512M
@@ -228,8 +231,11 @@ EOF
 # ONE persistent machine: pot-session owns the single guest shell,
 # screen, and model stream. Browsers attach/detach; the session
 # itself never times out and survives ttyd restarts. Transcript
-# persists in /var/lib/proof-of-trust-guest (guest-owned, separate
-# from chain state guest still cannot read).
+# AND session.sock live in /var/lib/proof-of-trust-guest
+# (guest-owned, separate from chain state guest still cannot
+# read). NOT /run/proof-of-trust: that dir is jeremiah-owned 0755
+# (pot-web RuntimeDirectory), so guest binding a socket there died
+# EACCES and browsers stuck at "waking up" (2026-12-15).
 write_unit pot-session.service CHANGED_SESSION <<EOF
 [Unit]
 Description=Proof-of-trust ONE persistent machine (shared guest session + model stream)
@@ -315,12 +321,18 @@ sudo systemctl enable pot-web.service pot-session.service pot-terminal.service p
 # /run/proof-of-trust (a namespace started before the dir existed
 # cannot see the record socket, and guest recording would stay off).
 [ "$CHANGED_WEB" = 1 ] && CHANGED_TERM=1
+# Same for the session: if its unit/socket dir changed, the
+# terminal's mount namespace must re-bind to see session.sock.
+[ "$CHANGED_SESSION" = 1 ] && CHANGED_TERM=1
 sudo systemctl enable --now pot-update.timer
 # Restart only what changed (or what is not running). The model in
 # particular is left alone unless its unit changed.
 restart_if() { # flag service
   if [ "$1" = 1 ] || ! systemctl is-active --quiet "$2"; then
     say "restarting $2"
+    # Clear start-limit-hit from any earlier crash loop, or the
+    # restart itself is refused and the unit stays dead.
+    sudo systemctl reset-failed "$2" 2>/dev/null || true
     sudo systemctl restart "$2"
   else
     say "$2 unchanged, leaving it running"
@@ -390,12 +402,50 @@ for i in $(seq 1 15); do
 done
 sudo -u guest test -w /run/proof-of-trust/record.sock \
   || die "guest cannot write record socket — guest recording would be off"
+SESSION_SOCK=/var/lib/proof-of-trust-guest/session.sock
 for i in $(seq 1 15); do
-  [ -S /run/proof-of-trust/session.sock ] && break
+  [ -S "$SESSION_SOCK" ] && break
   [ "$i" = 15 ] && die_journal pot-session \
-    "session socket /run/proof-of-trust/session.sock never appeared"
+    "session socket $SESSION_SOCK never appeared"
   sleep 1
 done
+systemctl is-active --quiet pot-session.service \
+  || die_journal pot-session "pot-session.service is not active"
+# REALLY attach, from inside the terminal unit's mount namespace as
+# guest — the exact path a browser takes. Socket-exists-on-host
+# once passed while attach inside the namespace could not connect
+# (2026-12-15); only reading the prompt proves the whole chain:
+# namespace bind + dir permissions + daemon listening + shell up.
+attach_ok() {
+  local pid
+  pid=$(systemctl show -p MainPID --value pot-terminal.service)
+  [ -n "$pid" ] && [ "$pid" != 0 ] || return 1
+  sudo nsenter -t "$pid" -m setpriv --reuid=guest --regid=guest \
+    --clear-groups python3 - "$SESSION_SOCK" <<'PY'
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.settimeout(5)
+s.connect(sys.argv[1])
+s.sendall((json.dumps({"rows": 24, "cols": 80}) + "\n").encode())
+buf, end = b"", time.time() + 10
+while b"guest@crousia" not in buf and time.time() < end:
+    try:
+        chunk = s.recv(65536)
+    except socket.timeout:
+        break
+    if not chunk:
+        break
+    buf += chunk
+sys.exit(0 if b"guest@crousia" in buf else 1)
+PY
+}
+for i in $(seq 1 20); do
+  attach_ok && break
+  [ "$i" = 20 ] && die_journal pot-session \
+    "attach from terminal namespace never read the prompt"
+  sleep 1
+done
+say "attach verified: prompt read from inside terminal namespace"
 # guest really cannot read the walls:
 if sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl; then
   die "guest can read chain state — sandbox wall failed"

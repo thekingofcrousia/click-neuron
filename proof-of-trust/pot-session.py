@@ -37,8 +37,16 @@ spec = importlib.util.spec_from_file_location("pot_shell", HERE / "pot-shell.py"
 ps = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ps)
 
-SOCK_PATH = os.environ.get("POT_SESSION_SOCKET",
-                           "/run/proof-of-trust/session.sock")
+# Socket lives in the guest-owned state dir, NOT /run/proof-of-trust:
+# that runtime dir is owned by jeremiah mode 0755 (pot-web's
+# RuntimeDirectory), so guest could never create session.sock there
+# — bind died EACCES, daemon crash-looped, browsers sat at "the
+# machine is waking up" forever (2026-12-15). The state dir is
+# guest-owned 0700, already ReadWritePaths in this unit, and the
+# terminal unit binds it so pot-attach (also guest) can connect.
+SOCK_PATH = os.environ.get(
+    "POT_SESSION_SOCKET",
+    "/var/lib/proof-of-trust-guest/session.sock")
 STATE_FILE = Path(os.environ.get(
     "POT_SESSION_STATE", "/var/lib/proof-of-trust-guest/transcript.bin"))
 SCROLLBACK_CAP = 256 * 1024
@@ -263,7 +271,13 @@ class Machine:
         except OSError:
             pass
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        listener.bind(SOCK_PATH)
+        try:
+            listener.bind(SOCK_PATH)
+        except OSError as e:
+            # Loud in the journal, never a silent crash loop.
+            print(f"pot-session: cannot bind {SOCK_PATH}: {e!r} "
+                  f"(uid={os.getuid()})", file=sys.stderr, flush=True)
+            raise
         os.chmod(SOCK_PATH, 0o666)
         listener.listen(16)
         listener.setblocking(False)

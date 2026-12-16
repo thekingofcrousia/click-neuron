@@ -164,6 +164,10 @@ class Machine:
         pid, master = pty.fork()
         if pid == 0:
             os.environ["SHELL"] = "/bin/bash"
+            # systemd services start with no TERM; without it clear/nano/colors
+            # fail ("TERM environment variable not set", 2026-12-15).
+            os.environ["TERM"] = "xterm-256color"
+            os.environ.setdefault("COLORTERM", "truecolor")
             os.environ["PS1"] = r"guest@crousia:\w\$ "
             os.environ.setdefault("HOME", "/home/guest")
             try:

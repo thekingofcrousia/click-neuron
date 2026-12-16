@@ -208,6 +208,7 @@ StartLimitBurst=5
 User=guest
 Group=guest
 Environment=POT_GUEST=1
+Environment=TERM=xterm-256color
 ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 16 --ping-interval 5 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-attach.py
 Restart=on-failure
 RestartSec=10
@@ -235,6 +236,7 @@ StartLimitBurst=5
 User=guest
 Group=guest
 Environment=POT_GUEST=1
+Environment=TERM=xterm-256color
 ExecStart=/usr/bin/python3 $OPT/pot-session.py
 Restart=always
 RestartSec=3

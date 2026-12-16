@@ -244,6 +244,10 @@ class Handler(BaseHTTPRequestHandler):
         sock.settimeout(180)
         skip = {"host", "connection", "authorization", "content-length",
                 "proxy-connection"}
+        if transform is not None:
+            # ttyd gzips its page when offered; injecting into a
+            # gzip stream silently does nothing. Ask for identity.
+            skip.add("accept-encoding")
         lines = [f"{self.command} {upstream_path} HTTP/1.1",
                  f"Host: {upstream[0]}:{upstream[1]}"]
         upgrade = self.headers.get("Upgrade", "").lower() == "websocket"
@@ -332,7 +336,17 @@ class Handler(BaseHTTPRequestHandler):
                 # (declared stays, so the truncation is reported).
                 rest, body = bytes(body), None
             else:
-                body = transform(bytes(body))
+                raw = bytes(body)
+                if any(l.lower().startswith(b"content-encoding:")
+                       and b"gzip" in l.lower() for l in kept):
+                    import gzip as _gzip
+                    try:
+                        raw = _gzip.decompress(raw)
+                    except Exception:
+                        pass
+                    kept = [l for l in kept if not l.lower()
+                            .startswith(b"content-encoding:")]
+                body = transform(raw)
                 kept = [l for l in kept
                         if not l.lower().startswith(b"content-length:")]
                 kept.append(b"Content-Length: "

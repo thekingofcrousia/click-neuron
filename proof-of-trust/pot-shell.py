@@ -411,6 +411,16 @@ def gate_tokens(toks):
         if len(first) >= GATE["window"]:
             break
     if not first or sum(first) / len(first) < GATE["start_avg"]:
+        # A single decided token (the "4" in 2+2=) is a complete
+        # thought even when the tokens after it dissolve.
+        for tok, pr, met in units:
+            if tok.strip() == "" and "\n" not in tok:
+                continue
+            if "\n" not in tok and tok != "<ENTER>" \
+                    and met["score"] is not None \
+                    and met["score"] >= 0.35:
+                return tok, False, None
+            break
         return "", False, None
     out, seen = "", 0
     for tok, pr, met in units:
@@ -473,11 +483,38 @@ def gate_diag(toks):
             if tails else None,
             "tokens": len(toks)}
 
+def model_context(transcript: str) -> str:
+    """Window selection, not translation: the screen/transcript stay
+    raw; only what fits the model's window is chosen. Bulk output
+    (cat chain.jsonl: 2000 chars of JSON) otherwise fills the whole
+    window and the model is lost (entropy 9.7 bits, gate silent,
+    "2+2=" never answered, 2026-12-15). Collapse long output blocks
+    between prompts to head+tail so recent prompt lines survive."""
+    lines = transcript.splitlines(keepends=True)
+    out, block = [], []
+    def flush():
+        if len(block) > 8:
+            out.extend(block[:3])
+            out.append(f"[... {len(block)-6} lines ...]\n")
+            out.extend(block[-3:])
+        else:
+            out.extend(block)
+        block.clear()
+    for ln in lines:
+        if len(ln) > 400:
+            ln = ln[:200] + " [...] " + ln[-180:]
+        if "guest@crousia" in ln and "$" in ln:
+            flush(); out.append(ln)
+        else:
+            block.append(ln)
+    flush()
+    return "".join(out)[-2000:]
+
 def _ask_body(transcript: str):
     # n_probs 10: entropy needs the distribution, not just top-3.
     # Temperature 0: typed token = top token, gate and act agree.
     return json.dumps({
-        "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 10,
+        "prompt": model_context(transcript), "n_predict": 60, "n_probs": 10,
         "temperature": 0, "post_sampling_probs": False,
         "cache_prompt": True, "id_slot": 0,
         "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()

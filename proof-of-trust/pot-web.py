@@ -48,6 +48,70 @@ def page_bytes():
         return PAGE_PATH.read_bytes()
     except OSError:
         return "CROUSIA — it remembers how you arrived\n".encode()
+
+
+# Follow-the-bottom for ttyd's stock xterm page. xterm only follows
+# new output while the viewport sits exactly at the bottom
+# (ydisp == ybase); one touch-drag on a phone, or a huge scrollback
+# replay (cat chain.jsonl wraps to thousands of rows), leaves
+# ydisp < ybase and the view silently stops following — worst when
+# the MACHINE is typing, because scrollOnUserInput only snaps back
+# on human keys (Jeremiah, 2026-12-16: "why doesn't the page auto
+# scroll to the bottom anymore?"). ttyd exposes window.term, so
+# pot-web injects this into the terminal page: pinned to the bottom
+# by default, unpinned only by a deliberate scroll up (wheel,
+# touch, scrollbar drag, PageUp), re-pinned by scrolling back down
+# or typing. No prompt, no page chrome — same terminal.
+FOLLOW_SCRIPT = b"""<script id="pot-follow-bottom">
+(function () {
+  var pinned = true, gestureAt = 0, dragging = false;
+  function atBottom(t) {
+    var b = t.buffer.active;
+    return b.ydisp >= b.ybase - 1;
+  }
+  function hook() {
+    var t = window.term;
+    if (!t || t.__potFollow) return false;
+    t.__potFollow = true;
+    var el = t.element;
+    function deliberate() {
+      gestureAt = Date.now();
+      requestAnimationFrame(function () { pinned = atBottom(t); });
+    }
+    el.addEventListener('wheel', deliberate, {passive: true});
+    el.addEventListener('touchmove', deliberate, {passive: true});
+    el.addEventListener('pointerdown', function () { dragging = true; });
+    window.addEventListener('pointerup', function () {
+      if (dragging) { dragging = false; deliberate(); }
+    });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'PageUp' || e.key === 'PageDown' ||
+          e.key === 'Home' || e.key === 'End') deliberate();
+      else if (e.key.length === 1 || e.key === 'Enter') pinned = true;
+    }, true);
+    t.onScroll(function () {
+      if (dragging || Date.now() - gestureAt < 400) pinned = atBottom(t);
+    });
+    t.onWriteParsed(function () { if (pinned) t.scrollToBottom(); });
+    t.onResize(function () { if (pinned) t.scrollToBottom(); });
+    t.scrollToBottom();
+    return true;
+  }
+  if (!hook()) {
+    var iv = setInterval(function () { if (hook()) clearInterval(iv); }, 100);
+    setTimeout(function () { clearInterval(iv); }, 30000);
+  }
+})();
+</script>"""
+
+
+def inject_follow_script(body: bytes) -> bytes:
+    """Insert FOLLOW_SCRIPT into ttyd's HTML page, once."""
+    if b"pot-follow-bottom" in body:
+        return body
+    if b"</body>" in body:
+        return body.replace(b"</body>", FOLLOW_SCRIPT + b"</body>", 1)
+    return body + FOLLOW_SCRIPT
 TERMINAL_UPSTREAM = ("127.0.0.1", int(os.environ.get("POT_TTYD_PORT", "7681")))
 MODEL_UPSTREAM = ("127.0.0.1", int(os.environ.get("POT_LLAMA_PORT", "8080")))
 log = ChainLog(f"{STATE}/chain.jsonl")
@@ -127,7 +191,8 @@ class Handler(BaseHTTPRequestHandler):
                          "Authorization, Content-Type")
 
     # -- reverse proxy (HTTP + websocket upgrade) ---------------------
-    def _proxy(self, upstream, upstream_path, cors=False, body_override=None):
+    def _proxy(self, upstream, upstream_path, cors=False, body_override=None,
+               transform=None):
         """Returns outcome dict {status, bytes, error} for chain
         logging — never body."""
         if body_override is not None:
@@ -177,11 +242,11 @@ class Handler(BaseHTTPRequestHandler):
             if upgrade:
                 self._relay_websocket(sock)
                 return {"status": 101, "bytes": None, "error": None}
-            return self._relay_http(sock, cors)
+            return self._relay_http(sock, cors, transform)
         finally:
             sock.close()
 
-    def _relay_http(self, sock, cors):
+    def _relay_http(self, sock, cors, transform=None):
         # Read status line + headers, inject CORS, then stream body.
         # Returns {status, bytes, error}: bytes = body bytes relayed;
         # error names truncation (upstream Content-Length not met),
@@ -225,6 +290,27 @@ class Handler(BaseHTTPRequestHandler):
             if name in (b"connection", b"keep-alive", b"proxy-connection"):
                 continue
             kept.append(line)
+        # Transform (terminal page follow-script injection) needs
+        # the whole body before headers go out, and a fresh
+        # Content-Length. Only ever set for ttyd's HTML page.
+        body = None
+        if transform is not None and status == 200:
+            body = bytearray(rest)
+            while declared is None or len(body) < declared:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    break
+                body.extend(chunk)
+            if declared is not None and len(body) != declared:
+                # Truncated upstream: relay the partial body as-is
+                # (declared stays, so the truncation is reported).
+                rest, body = bytes(body), None
+            else:
+                body = transform(bytes(body))
+                kept = [l for l in kept
+                        if not l.lower().startswith(b"content-length:")]
+                kept.append(b"Content-Length: "
+                            + str(len(body)).encode())
         out = b"\r\n".join(kept) + b"\r\n"
         if cors:
             out += (b"Access-Control-Allow-Origin: *\r\n"
@@ -236,15 +322,20 @@ class Handler(BaseHTTPRequestHandler):
         error = None
         try:
             self.wfile.write(out)
-            if rest:
-                self.wfile.write(rest)
-                relayed += len(rest)
-            while declared is None or relayed < declared:
-                chunk = sock.recv(65536)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
-                relayed += len(chunk)
+            if body is not None:
+                self.wfile.write(body)
+                relayed = len(body)
+                declared = len(body)
+            else:
+                if rest:
+                    self.wfile.write(rest)
+                    relayed += len(rest)
+                while declared is None or relayed < declared:
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    relayed += len(chunk)
             self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError) as e:
             error = f"client disconnect after {relayed} bytes: {e}"
@@ -322,7 +413,14 @@ class Handler(BaseHTTPRequestHandler):
                 "upgrade": self.headers.get("Upgrade", "")[:20]})
             upstream_path = (path[len("/terminal"):] or "/") \
                 if path.startswith("/terminal") else path
-            return self._proxy(TERMINAL_UPSTREAM, upstream_path + query)
+            # ttyd's HTML page gets the follow-the-bottom script;
+            # token/websocket/assets pass through untouched.
+            transform = (inject_follow_script
+                         if self.command == "GET"
+                         and upstream_path in ("/", "/index.html")
+                         else None)
+            return self._proxy(TERMINAL_UPSTREAM, upstream_path + query,
+                               transform=transform)
 
         if path.startswith("/v1/") or path == "/completion":
             if self.command == "OPTIONS":

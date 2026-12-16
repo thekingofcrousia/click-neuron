@@ -33,6 +33,7 @@ import sys
 import termios
 import threading
 import time
+import traceback
 import urllib.request
 from pathlib import Path
 
@@ -183,7 +184,10 @@ class Machine:
                 os.chdir(os.environ["HOME"])
             except OSError:
                 pass
-            os.execv("/bin/bash", ["bash", "--noprofile", "--norc"])
+            try:
+                os.execv("/bin/bash", ["bash", "--noprofile", "--norc"])
+            except OSError:
+                os._exit(127)  # never return into the daemon as a copy
         return pid, master
 
     def _broadcast(self, data: bytes):
@@ -652,13 +656,24 @@ class Machine:
         except OSError:
             pass
         listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        try:
-            listener.bind(SOCK_PATH)
-        except OSError as e:
-            # Loud in the journal, never a silent crash loop.
-            print(f"pot-session: cannot bind {SOCK_PATH}: {e!r} "
-                  f"(uid={os.getuid()})", file=sys.stderr, flush=True)
-            raise
+        for attempt in range(30):
+            try:
+                listener.bind(SOCK_PATH)
+                break
+            except OSError as e:
+                # Loud in the journal, retry in place: a stale socket
+                # or a dying predecessor must not strand browsers at
+                # "the machine is waking up" (2026-12-15).
+                print(f"pot-session: cannot bind {SOCK_PATH}: {e!r} "
+                      f"(uid={os.getuid()}, attempt {attempt})",
+                      file=sys.stderr, flush=True)
+                try:
+                    os.unlink(SOCK_PATH)
+                except OSError:
+                    pass
+                time.sleep(1)
+        else:
+            raise RuntimeError(f"cannot bind {SOCK_PATH}")
         os.chmod(SOCK_PATH, 0o666)
         listener.listen(16)
         listener.setblocking(False)
@@ -687,14 +702,26 @@ class Machine:
                         data = b""
                     if not data:
                         # Shell exited; the machine persists, new shell
-                        # under the same screen.
+                        # under the same screen. Respawn failures retry
+                        # with backoff, never kill the daemon.
                         try:
                             os.waitpid(self.pid, 0)
                         except OSError:
                             pass
-                        self.pid, self.master = self._spawn_shell()
+                        for _ in range(30):
+                            try:
+                                self.pid, self.master = self._spawn_shell()
+                                break
+                            except Exception as e:
+                                print(f"pot-session: respawn {e!r}",
+                                      file=sys.stderr, flush=True)
+                                time.sleep(1)
                         continue
-                    self._on_output(data)
+                    try:
+                        self._on_output(data)
+                    except Exception as e:
+                        print(f"pot-session: output error {e!r}",
+                              file=sys.stderr, flush=True)
                 else:
                     try:
                         data = src.recv(65536)
@@ -730,8 +757,11 @@ class Machine:
                             continue
                     try:
                         self.human_input(data)
-                    except OSError:
-                        pass  # shell died mid-write; respawn on read
+                    except Exception as e:
+                        # One bad input packet must never kill the
+                        # one machine for every browser.
+                        print(f"pot-session: input error {e!r}",
+                              file=sys.stderr, flush=True)
             try:
                 self.model_tick(time.monotonic())
             except Exception as e:
@@ -744,11 +774,27 @@ class Machine:
 
 
 def main():
-    m = Machine()
-    signal.signal(signal.SIGTERM, lambda *_: setattr(m, "running", False))
-    signal.signal(signal.SIGINT, lambda *_: setattr(m, "running", False))
-    m.serve()
-    return 0
+    # Supervisor: the daemon self-heals in-process. A crash in
+    # init or serve retries with backoff instead of relying on
+    # systemd start limits, which once gave up after 5 restarts
+    # and stranded every browser at "the machine is waking up"
+    # (2026-12-15). Transcript/screen restore from disk on retry.
+    delay = 1
+    while True:
+        try:
+            m = Machine()
+            signal.signal(signal.SIGTERM,
+                          lambda *_: setattr(m, "running", False))
+            signal.signal(signal.SIGINT,
+                          lambda *_: setattr(m, "running", False))
+            m.serve()
+            return 0
+        except Exception:
+            traceback.print_exc()
+            print(f"pot-session: restarting in {delay}s",
+                  file=sys.stderr, flush=True)
+            time.sleep(delay)
+            delay = min(delay * 2, 15)
 
 
 if __name__ == "__main__":

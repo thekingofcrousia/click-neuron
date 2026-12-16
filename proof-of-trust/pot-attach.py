@@ -52,7 +52,7 @@ def connect_waiting(buffered):
             if not data:
                 return None, buffered
             buffered += data
-        delay = min(delay * 1.6, 3.0)
+        delay = min(delay * 1.6, 1.0)  # reattach fast; user waits
 
 
 def handshake(sock):

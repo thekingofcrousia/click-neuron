@@ -267,13 +267,42 @@ def apply(sha, downloads, changed):
         for svc in services:
             systemctl("reset-failed", svc)
             systemctl("restart", svc)
+        if not healthy(services):
+            # Rolled back and STILL unhealthy: keep trying rather
+            # than leaving a dead daemon behind a failed update.
+            for svc in services:
+                systemctl("reset-failed", svc)
+                systemctl("restart", svc)
+            watchdog()
         return "failed", "health check failed; rolled back"
     return "applied", ("restarted " + ",".join(services)) if services \
         else "no restart needed"
 
 
+def watchdog():
+    """Self-heal between updates: a dead session/web/terminal is
+    reset-failed + restarted on every timer tick, new commit or
+    not. Start-limit-hit once stranded browsers at "the machine
+    is waking up" with nobody to run systemctl (2026-12-15)."""
+    for svc in ("pot-session.service", "pot-web.service",
+                "pot-terminal.service"):
+        try:
+            r = systemctl("is-active", svc)
+            state = (r.stdout or "").strip()
+            if state in ("active", "activating", "reloading"):
+                continue
+            systemctl("reset-failed", svc)
+            systemctl("restart", svc)
+            chain_log("watchdog", [svc], "watchdog_restart",
+                      f"was {state or 'unknown'}")
+            print(f"pot-update: watchdog restarted {svc} (was {state})")
+        except Exception as e:
+            print(f"pot-update: watchdog {svc}: {e}", file=sys.stderr)
+
+
 def main():
     STATE.mkdir(parents=True, exist_ok=True)
+    watchdog()
     lock = open(STATE / "update.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

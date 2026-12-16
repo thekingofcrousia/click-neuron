@@ -229,8 +229,9 @@ write_unit pot-session.service CHANGED_SESSION <<EOF
 [Unit]
 Description=Proof-of-trust ONE persistent machine (shared guest session + model stream)
 After=network.target pot-web.service pot-llama.service
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# Never give up restarting: start-limit-hit once stranded every
+# browser at "the machine is waking up" (2026-12-15).
+StartLimitIntervalSec=0
 
 [Service]
 User=guest
@@ -239,7 +240,7 @@ Environment=POT_GUEST=1
 Environment=TERM=xterm-256color
 ExecStart=/usr/bin/python3 $OPT/pot-session.py
 Restart=always
-RestartSec=3
+RestartSec=2
 # No cage: real user, real home, open network.
 
 [Install]

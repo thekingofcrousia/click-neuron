@@ -139,7 +139,7 @@ def session_healthy():
     'the machine is waking up' (2026-12-15). Any replay bytes
     count: the prompt string itself may be cleared/scrolled away,
     and demanding it rolled back good updates."""
-    for _ in range(8):
+    for _ in range(20):
         try:
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             s.settimeout(3)
@@ -170,7 +170,10 @@ def healthy(services):
     if "pot-terminal.service" in services:
         checks.append("http://127.0.0.1:7681/")
     for url in checks:
-        for _ in range(10):
+        # 45 tries, not 10: pot-web startup (chain scan, layers
+        # load) raced the old window on 2026-12-16 — new code
+        # served /chain-info externally, then rolled back.
+        for _ in range(45):
             try:
                 fetch(url, timeout=3)
                 break

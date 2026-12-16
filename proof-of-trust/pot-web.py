@@ -426,7 +426,11 @@ _watcher_state = {}
 # /chain-info so a rolled-back update explains itself externally.
 _last_update = {}
 try:
-    for _line in Path(f"{STATE}/chain.jsonl").read_bytes()[-262144:].splitlines():
+    # 8MB tail, not 256KB: self_update records are rare and a
+    # rolled-back update must still explain itself externally
+    # on the next start (2026-12-16: last_update read null
+    # during the brief new-code window, hiding the reason).
+    for _line in Path(f"{STATE}/chain.jsonl").read_bytes()[-8388608:].splitlines():
         try:
             _ev = json.loads(_line)
         except Exception:

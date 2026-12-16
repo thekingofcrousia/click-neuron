@@ -67,7 +67,7 @@ def main():
 
     model = AutoModelForCausalLM.from_pretrained(
         args.model,
-        torch_dtype=torch.bfloat16 if torch.cuda.is_available()
+        dtype=torch.bfloat16 if torch.cuda.is_available()
         else torch.float32)
     model = get_peft_model(model, LoraConfig(
         r=args.rank, lora_alpha=32, lora_dropout=0.05, task_type="CAUSAL_LM",

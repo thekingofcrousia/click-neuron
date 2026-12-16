@@ -156,7 +156,9 @@ class Machine:
             # saved screen died inside nano/vim/less, cut it there.
             # The fresh shell's prompt lands on the normal screen.
             data = ps.sanitize_restored(data)
-            self.scrollback.extend(data)
+            # Transcript keeps the full record; screen replay
+            # starts after the last clear.
+            self.scrollback.extend(ps.after_last_clear(data))
             self.transcript.extend(data)
 
     def _persist(self, data: bytes):
@@ -165,7 +167,10 @@ class Machine:
             with open(STATE_FILE, "ab") as f:
                 f.write(data)
             if STATE_FILE.stat().st_size > 2 * SCROLLBACK_CAP:
-                STATE_FILE.write_bytes(bytes(self.scrollback))
+                # Rollover keeps the transcript tail (full record
+                # is the chain); replay re-derives after-clear.
+                STATE_FILE.write_bytes(
+                    STATE_FILE.read_bytes()[-SCROLLBACK_CAP:])
         except OSError:
             pass  # screen still lives in memory; chain notes the gap
 
@@ -262,7 +267,7 @@ class Machine:
         # sequence (some report we have not named yet) is not a
         # human pausing or typing; forwarding it would ring bells
         # into the stream, counting it would starve the watcher.
-        meaningful = any(b >= 0x20 or b in (0x09, 0x0d, 0x0a, 0x03,
+        meaningful = any(b >= 0x20 or b in (0x09, 0x0c, 0x0d, 0x0a, 0x03,
                                             0x04, 0x08, 0x15, 0x17,
                                             0x1a, 0x7f)
                          for b in data)
@@ -271,6 +276,8 @@ class Machine:
         now = time.monotonic()
         self.last_input = now
         self.human_input_at = now
+        if b"\x0c" in data:
+            self.scrollback = bytearray()
         if any(b >= 0x20 or b in (0x0d, 0x0a, 0x03, 0x08, 0x15, 0x7f)
                for b in data):
             # Real typing: this, and only this, discards a fetch
@@ -399,6 +406,11 @@ class Machine:
         elif b"\n" in data:
             self.password_prompt_at = 0.0
         self.scrollback.extend(data)
+        if b"[2J" in data or b"[3J" in data or b"\x1bc" in data:
+            # clear / Ctrl-L: replay starts here, history stays
+            # in transcript + chain only.
+            replay = ps.after_last_clear(bytes(self.scrollback))
+            self.scrollback = bytearray(replay)
         del self.scrollback[:-SCROLLBACK_CAP]
         self.transcript.extend(data)
         del self.transcript[:-16384]

@@ -334,6 +334,20 @@ def alt_screen_after(data: bytes, current: bool) -> bool:
         current = m.group(0).endswith(b"h")
     return current
 
+# Clear screen (clear command, Ctrl-L redraw): ESC[2J / ESC[3J,
+# or RIS full reset. Replay must respect it — reconnecting after
+# `clear` once replayed all pre-clear history (2026-12-15). The
+# transcript and chain keep the full record; only the screen
+# replay starts after the last clear.
+CLEAR_SEQ = re.compile(rb"\x1b\[[23]J|\x1bc")
+
+def after_last_clear(data: bytes) -> bytes:
+    """Screen replay bytes: everything after the last clear."""
+    last = None
+    for m in CLEAR_SEQ.finditer(data):
+        last = m
+    return data[last.end():] if last else data
+
 def sanitize_restored(data: bytes) -> bytes:
     """Scrollback replay must never re-enter a dead editor: if the
     saved screen ends inside an alternate screen (machine stuck in

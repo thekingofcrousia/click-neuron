@@ -393,6 +393,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, {"head": log.head,
                                     "records": log.seq,
                                     "applied_commit": applied,
+                                    "last_update": _last_update or None,
                                     "watcher": watcher or None})
         elif path == "/page":
             body = page_bytes()
@@ -420,6 +421,19 @@ RECORD_KINDS = {"guest_session_start", "guest_session_end",
 # Latest watcher heartbeat from pot-session (not chained; exposed
 # via /chain-info). One dict, replaced whole.
 _watcher_state = {}
+# Last self_update seen (startup scan + record socket), exposed in
+# /chain-info so a rolled-back update explains itself externally.
+_last_update = {}
+try:
+    for _line in Path(f"{STATE}/chain.jsonl").read_bytes()[-262144:].splitlines():
+        try:
+            _ev = json.loads(_line)
+        except Exception:
+            continue
+        if _ev.get("kind") == "self_update":
+            _last_update = _ev.get("data") or {}
+except Exception:
+    pass
 
 
 def record_socket_server():
@@ -611,10 +625,13 @@ def _record_conn(conn):
                         files = [str(x)[:60] for x in
                                  (data.get("files") or [])[:10]
                                  if isinstance(x, str)]
-                        log.append("system", "self_update", {
+                        _last_update.clear()
+                        _last_update.update({
                             "commit": commit, "files": files,
                             "result": str(data.get("result", ""))[:20],
-                            "detail": str(data.get("detail", ""))[:300]})
+                            "detail": str(data.get("detail", ""))[:2000]})
+                        log.append("system", "self_update",
+                                   dict(_last_update))
                     else:
                         log.append("guest", kind, {})
                 except Exception:

@@ -286,3 +286,26 @@ assert not m4.fetching.is_set(), "stuck fetch not reset"
 assert m4._blocked_reason(time.monotonic()) not in ("password_prompt", "fetching")
 os.kill(m4.pid, 9)
 print("pot-session stale-state self-clear OK")
+
+# --- clear regression (2026-12-15): replay respects clear,
+# transcript keeps full record.
+m5 = mod.Machine()
+m5._on_output(b"old-history-line\r\nguest@crousia:~$ clear\r\n")
+m5._on_output(b"\x1b[H\x1b[2J\x1b[3Jguest@crousia:~$ ")
+assert b"old-history-line" not in bytes(m5.scrollback), bytes(m5.scrollback)
+assert b"old-history-line" in bytes(m5.transcript)
+m5._on_output(b"echo after\r\nafter\r\n")
+assert b"after" in bytes(m5.scrollback)
+# Ctrl-L input truncates replay too
+m5.human_input(b"\x0c")
+assert bytes(m5.scrollback) == b"", bytes(m5.scrollback)
+# restore: scrollback after last clear, transcript full
+restored = pathlib.Path(tmp) / "clear.bin"
+restored.write_bytes(b"pre-clear\r\n\x1b[2Jpost-clear guest@crousia:~$ ")
+mod.STATE_FILE = restored
+m6 = mod.Machine()
+assert b"pre-clear" not in bytes(m6.scrollback), bytes(m6.scrollback)
+assert b"post-clear" in bytes(m6.scrollback)
+assert b"pre-clear" in bytes(m6.transcript)
+os.kill(m5.pid, 9); os.kill(m6.pid, 9)
+print("pot-session clear: replay truncates, transcript keeps history OK")

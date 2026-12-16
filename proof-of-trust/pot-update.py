@@ -134,9 +134,11 @@ SESSION_SOCK = os.environ.get(
 
 
 def session_healthy():
-    """Actually attach to the one session and read the prompt.
+    """Actually attach to the one session and read the screen.
     ttyd answering HTTP once masked a dead session daemon behind
-    'the machine is waking up' (2026-12-15)."""
+    'the machine is waking up' (2026-12-15). Any replay bytes
+    count: the prompt string itself may be cleared/scrolled away,
+    and demanding it rolled back good updates."""
     for _ in range(20):
         try:
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -144,13 +146,13 @@ def session_healthy():
             s.connect(SESSION_SOCK)
             s.sendall(b'{"rows": 24, "cols": 80}\n')
             buf, end = b"", time.time() + 10
-            while b"guest@crousia" not in buf and time.time() < end:
+            while not buf and time.time() < end:
                 chunk = s.recv(65536)
                 if not chunk:
                     break
                 buf += chunk
             s.close()
-            if b"guest@crousia" in buf:
+            if buf:
                 return True
         except OSError:
             pass

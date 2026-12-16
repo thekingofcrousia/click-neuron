@@ -46,12 +46,16 @@ RECORD_SOCKET = os.environ.get("POT_RECORD_SOCKET",
 SYSTEMCTL = os.environ.get("POT_SYSTEMCTL", "systemctl")
 INSTALL_USER = os.environ.get("POT_INSTALL_USER", "jeremiah")
 FILES = ["install.sh", "pot-web.py", "pot-shell.py",
+         "pot-session.py", "pot-attach.py",
          "mysterious.html", "pot-update.py"]
-EXECUTABLE = {"pot-shell.py", "pot-update.py"}
+EXECUTABLE = {"pot-shell.py", "pot-session.py",
+              "pot-attach.py", "pot-update.py"}
 # file -> service to restart when only that file changed
 RESTARTS = {"pot-web.py": "pot-web.service",
             "mysterious.html": "pot-web.service",
-            "pot-shell.py": "pot-terminal.service"}
+            "pot-shell.py": "pot-session.service",
+            "pot-session.py": "pot-session.service",
+            "pot-attach.py": "pot-terminal.service"}
 MAX_ATTEMPTS = 3
 
 

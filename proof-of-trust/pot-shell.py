@@ -143,7 +143,7 @@ def ask_model(transcript: str):
     body = json.dumps({
         "prompt": transcript[-2000:], "n_predict": 60, "n_probs": 3,
         "temperature": 0.5, "post_sampling_probs": False,
-        "cache_prompt": True,
+        "cache_prompt": True, "id_slot": 0,
         "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()
     req = urllib.request.Request(
         "http://127.0.0.1:8080/completion", data=body,

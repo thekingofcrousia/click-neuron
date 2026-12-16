@@ -51,6 +51,8 @@ sudo gpasswd -d guest adm >/dev/null 2>&1 || true
 sudo chmod 700 /home/jeremiah
 sudo install -d -m 750 -o root -g jeremiah /etc/proof-of-trust
 sudo chmod 750 /var/lib/proof-of-trust 2>/dev/null || true
+sudo install -d -m 700 -o guest -g guest /var/lib/proof-of-trust-guest
+sudo install -d -m 750 -o jeremiah -g jeremiah /var/lib/proof-of-trust/slots
 sudo chown jeremiah:jeremiah /home/guest
 sudo chmod 755 /home/guest
 # A welcome mat in guest's home (tmpfs overlays it at runtime; this
@@ -116,8 +118,8 @@ fi
 "$OPT/llama.cpp/build/bin/llama-server" --version || true
 
 # ---- updated pot-web + pot-shell + front page + updater, rollback ----
-CHANGED_WEB=0 CHANGED_TERM=0 CHANGED_LLAMA=0 CHANGED_NONE=0
-for f in pot-web.py pot-shell.py mysterious.html pot-update.py; do
+CHANGED_WEB=0 CHANGED_TERM=0 CHANGED_SESSION=0 CHANGED_LLAMA=0 CHANGED_NONE=0
+for f in pot-web.py pot-shell.py pot-session.py pot-attach.py mysterious.html pot-update.py; do
   say "installing $f"
   curl -fsSL "$RAW_BASE/$f" -o "/tmp/$f.new"
   case "$f" in *.py) python3 -m py_compile "/tmp/$f.new" \
@@ -127,11 +129,12 @@ for f in pot-web.py pot-shell.py mysterious.html pot-update.py; do
     sudo install -m 644 -o root -g root "/tmp/$f.new" "$OPT/$f"
     case "$f" in
       pot-web.py|mysterious.html) CHANGED_WEB=1;;
-      pot-shell.py) CHANGED_TERM=1;;
+      pot-shell.py|pot-session.py) CHANGED_SESSION=1;;
+      pot-attach.py) CHANGED_TERM=1;;
     esac
   fi
 done
-sudo chmod 755 "$OPT/pot-shell.py" "$OPT/pot-update.py"
+sudo chmod 755 "$OPT/pot-shell.py" "$OPT/pot-session.py" "$OPT/pot-attach.py" "$OPT/pot-update.py"
 
 # ---- systemd units ----
 say "writing systemd units"
@@ -184,8 +187,8 @@ EOF
 
 write_unit pot-terminal.service CHANGED_TERM <<EOF
 [Unit]
-Description=Proof-of-trust OPEN web terminal (ttyd as guest, localhost only)
-After=network.target pot-web.service
+Description=Proof-of-trust OPEN web terminal (ttyd attach client, localhost only)
+After=network.target pot-web.service pot-session.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
@@ -193,9 +196,7 @@ StartLimitBurst=5
 User=guest
 Group=guest
 Environment=POT_GUEST=1
-Environment=POT_SESSION_TIMEOUT=600
-Environment=POT_IDLE_TIMEOUT=180
-ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 4 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-shell.py
+ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 16 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-attach.py
 Restart=on-failure
 RestartSec=10
 # Sandbox: guest plays in a small room. No sudo (not in the group),
@@ -224,6 +225,45 @@ LimitFSIZE=64M
 WantedBy=multi-user.target
 EOF
 
+# ONE persistent machine: pot-session owns the single guest shell,
+# screen, and model stream. Browsers attach/detach; the session
+# itself never times out and survives ttyd restarts. Transcript
+# persists in /var/lib/proof-of-trust-guest (guest-owned, separate
+# from chain state guest still cannot read).
+write_unit pot-session.service CHANGED_SESSION <<EOF
+[Unit]
+Description=Proof-of-trust ONE persistent machine (shared guest session + model stream)
+After=network.target pot-web.service pot-llama.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=guest
+Group=guest
+Environment=POT_GUEST=1
+ExecStart=/usr/bin/python3 $OPT/pot-session.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/guest
+TemporaryFileSystem=/home/guest:size=256M,mode=1777
+InaccessiblePaths=-/home/jeremiah -/var/lib/proof-of-trust -/etc/proof-of-trust
+ReadWritePaths=/home/guest -/run/proof-of-trust /var/lib/proof-of-trust-guest
+IPAddressAllow=localhost
+IPAddressDeny=any
+MemoryMax=512M
+CPUQuota=50%
+TasksMax=64
+LimitNPROC=128
+LimitFSIZE=64M
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 write_unit pot-llama.service CHANGED_LLAMA <<EOF
 [Unit]
 Description=Proof-of-trust local model (llama-server, localhost only)
@@ -231,7 +271,7 @@ After=network.target
 
 [Service]
 User=jeremiah
-ExecStart=$OPT/llama.cpp/build/bin/llama-server -m $OPT/models/$MODEL_NAME --alias LFM2.5-1.2B-Instruct-Q4_K_M --host 127.0.0.1 --port 8080 -c 8192 -t 2 --parallel 1
+ExecStart=$OPT/llama.cpp/build/bin/llama-server -m $OPT/models/$MODEL_NAME --alias LFM2.5-1.2B-Instruct-Q4_K_M --host 127.0.0.1 --port 8080 -c 8192 -t 2 --parallel 1 --slot-save-path /var/lib/proof-of-trust/slots
 Restart=on-failure
 RestartSec=5
 MemoryMax=4G
@@ -269,7 +309,7 @@ WantedBy=timers.target
 EOF
 
 sudo systemctl daemon-reload
-sudo systemctl enable pot-web.service pot-terminal.service pot-llama.service
+sudo systemctl enable pot-web.service pot-session.service pot-terminal.service pot-llama.service
 # If pot-web changed, its runtime dir may be newly created; restart
 # the terminal too so its sandbox namespace binds the real
 # /run/proof-of-trust (a namespace started before the dir existed
@@ -287,6 +327,9 @@ restart_if() { # flag service
   fi
 }
 restart_if "$CHANGED_WEB" pot-web.service
+# Session restarts only when its own code changed; transcript+screen
+# restore from disk, so even then the machine resumes itself.
+restart_if "$CHANGED_SESSION" pot-session.service
 restart_if "$CHANGED_TERM" pot-terminal.service
 restart_if "$CHANGED_LLAMA" pot-llama.service
 # If this install came from a known commit, tell the updater so it
@@ -347,6 +390,12 @@ for i in $(seq 1 15); do
 done
 sudo -u guest test -w /run/proof-of-trust/record.sock \
   || die "guest cannot write record socket — guest recording would be off"
+for i in $(seq 1 15); do
+  [ -S /run/proof-of-trust/session.sock ] && break
+  [ "$i" = 15 ] && die_journal pot-session \
+    "session socket /run/proof-of-trust/session.sock never appeared"
+  sleep 1
+done
 # guest really cannot read the walls:
 if sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl; then
   die "guest can read chain state — sandbox wall failed"
@@ -360,7 +409,11 @@ cat <<'DONE'
 All up, and open. No password anywhere. From your phone:
 
   https://crousia.com
-             THE TERMINAL, full screen, no login. The little model
+             THE TERMINAL, full screen, no login. ONE persistent
+             machine: every browser attaches to the SAME screen,
+             same shell, same stream — phone and laptop see the
+             same thing, disconnecting changes nothing, and the
+             screen/transcript/KV survive restarts. The little model
              watches the whole stream — prompt, commands, output —
              and in a pause it types, at human tempo, only where
              confident. Its newline executes only if confidence at
@@ -371,7 +424,7 @@ All up, and open. No password anywhere. From your phone:
 
   Sandboxed:
              no sudo, cannot read your home, the chain state, or
-             /etc/proof-of-trust; 10-minute sessions, small CPU/
+             /etc/proof-of-trust; the session itself persists, small CPU/
              memory/process caps, no outbound network, home wipes
              on restart. Every keystroke is recorded into the
              chain through pot-shell. That recording is the point.

@@ -139,13 +139,13 @@ def session_healthy():
     'the machine is waking up' (2026-12-15). Any replay bytes
     count: the prompt string itself may be cleared/scrolled away,
     and demanding it rolled back good updates."""
-    for _ in range(20):
+    for _ in range(8):
         try:
             s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-            s.settimeout(5)
+            s.settimeout(3)
             s.connect(SESSION_SOCK)
             s.sendall(b'{"rows": 24, "cols": 80}\n')
-            buf, end = b"", time.time() + 10
+            buf, end = b"", time.time() + 4
             while not buf and time.time() < end:
                 chunk = s.recv(65536)
                 if not chunk:
@@ -170,7 +170,7 @@ def healthy(services):
     if "pot-terminal.service" in services:
         checks.append("http://127.0.0.1:7681/")
     for url in checks:
-        for _ in range(15):
+        for _ in range(10):
             try:
                 fetch(url, timeout=3)
                 break
@@ -304,12 +304,12 @@ def watchdog():
 
 def main():
     STATE.mkdir(parents=True, exist_ok=True)
-    watchdog()
     lock = open(STATE / "update.lock", "w")
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return 0  # another update already running
+    watchdog()
 
     try:
         sha = json.loads(fetch(API_URL))["sha"]

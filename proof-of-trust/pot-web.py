@@ -109,7 +109,8 @@ def clamp_model_body(raw):
         if isinstance(npred, int) and (npred <= 0 or npred > MODEL_MAX_TOKENS):
             obj["n_predict"] = MODEL_MAX_TOKENS
         if isinstance(obj.get("n_probs"), int):
-            obj["n_probs"] = max(0, min(5, obj["n_probs"]))
+            # 10, not 5: entropy needs the distribution visible.
+            obj["n_probs"] = max(0, min(10, obj["n_probs"]))
         return json.dumps(obj).encode()
     except Exception:
         return raw
@@ -376,8 +377,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
         elif path == "/chain-info":
+            # Applied commit + live watcher state: no-SSH debugging
+            # must be able to tell "fix not deployed" from "watcher
+            # blocked" from outside (2026-12-15, 2+2= silence).
+            applied = None
+            try:
+                applied = json.loads(
+                    (Path(STATE) / "update-state.json").read_text()
+                ).get("commit")
+            except Exception:
+                pass
+            watcher = dict(_watcher_state)
+            if watcher.get("at"):
+                watcher["age_s"] = round(time.time() - watcher.pop("at"), 1)
             return self._json(200, {"head": log.head,
-                                    "records": log.seq})
+                                    "records": log.seq,
+                                    "applied_commit": applied,
+                                    "watcher": watcher or None})
         elif path == "/page":
             body = page_bytes()
             self.send_response(200)
@@ -400,7 +416,10 @@ class Handler(BaseHTTPRequestHandler):
 
 RECORD_KINDS = {"guest_session_start", "guest_session_end",
                 "command", "password_prompt", "self_update",
-                "machine_typed", "machine_watch"}
+                "machine_typed", "machine_watch", "watcher_state"}
+# Latest watcher heartbeat from pot-session (not chained; exposed
+# via /chain-info). One dict, replaced whole.
+_watcher_state = {}
 
 
 def record_socket_server():
@@ -467,10 +486,15 @@ def _peer_uid(conn):
 def _record_conn(conn):
     peer_uid = _peer_uid(conn)
     try:
-        conn.settimeout(30)
+        # No idle timeout: the session daemon holds ONE connection
+        # for its whole life and may say nothing for minutes. A
+        # 30s timeout here silently killed watcher logging for
+        # good (recorder never reconnected) — silence with no
+        # explanation in the chain (2026-12-15).
+        conn.settimeout(None)
         buf = b""
         sent = 0
-        while sent < 10000:  # per-session event ceiling
+        while sent < 1000000:  # per-session chained-event ceiling
             chunk = conn.recv(65536)
             if not chunk:
                 break
@@ -511,6 +535,29 @@ def _record_conn(conn):
                             "newline_prob": data.get("newline_prob")
                             if isinstance(data.get("newline_prob"),
                                           (int, float)) else None})
+                    elif kind == "watcher_state":
+                        # Live state only, never chained: /chain-info
+                        # shows why the watcher is or is not fetching.
+                        _watcher_state.clear()
+                        _watcher_state.update({
+                            "blocked": str(data.get("blocked", ""))[:40],
+                            "last_decision": str(
+                                data.get("last_decision", ""))[:40],
+                            "decision_age_s": data.get("decision_age_s")
+                            if isinstance(data.get("decision_age_s"),
+                                          (int, float)) else None,
+                            "input_age_s": data.get("input_age_s")
+                            if isinstance(data.get("input_age_s"),
+                                          (int, float)) else None,
+                            "output_age_s": data.get("output_age_s")
+                            if isinstance(data.get("output_age_s"),
+                                          (int, float)) else None,
+                            "alt_screen": bool(data.get("alt_screen")),
+                            "queue": int(data.get("queue", 0))
+                            if isinstance(data.get("queue"),
+                                          (int, float)) else 0,
+                            "fetching": bool(data.get("fetching")),
+                            "at": time.time()})
                     elif kind == "machine_watch":
                         # Watcher decisions, so silence is debuggable
                         # from the chain with no SSH. Capped fields.
@@ -537,7 +584,11 @@ def _record_conn(conn):
                             "error": str(data.get("error", ""))[:200],
                             "blocked": str(data.get("blocked", ""))[:60],
                             "content_head": str(
-                                data.get("content_head", ""))[:80]})
+                                data.get("content_head", ""))[:80],
+                            "transcript_chars": int(
+                                data.get("transcript_chars", 0))
+                            if isinstance(data.get("transcript_chars"),
+                                          (int, float)) else 0})
                     elif kind == "password_prompt":
                         # timing only, never content — hard line
                         log.append("guest", "password_prompt", {

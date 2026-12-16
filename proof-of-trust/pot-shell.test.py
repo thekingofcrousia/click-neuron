@@ -97,3 +97,21 @@ assert ma["tail"] < mf["tail"]
 diag = ps.gate_diag(article)
 assert diag["entropy_avg"] is not None and diag["tail_avg"] is not None
 print("pot-shell entropy-gate tests OK (article writes, flat pauses)")
+
+# bulk output must not fill the model window (cat chain.jsonl, 2+2=)
+junk='{"kind": "http_request", "seq": 1}\n'*60
+ctx=ps.model_context("guest@crousia:~$ cat chain.jsonl\n"+junk+"guest@crousia:~$ 2+2=")
+assert ctx.endswith("guest@crousia:~$ 2+2=") and "56 lines" in ctx and len(ctx)<800, ctx
+# decided first token types alone when the rest dissolves
+def D(tok,p,tops): return {"token":tok,"logprob":math.log(p),
+  "top_logprobs":[{"token":t,"logprob":math.log(q)} for t,q in tops]}
+out,ex,_=ps.gate_tokens([D("4",.86,[("4",.86),(" ",.05),("5",.02)]),
+                         D(":",.1,[(":",.1),("x",.09),("y",.08)]),
+                         D("1",.1,[("1",.1),("x",.09),("y",.08)])])
+assert out=="4", out
+print("pot-shell context-elision + decided-token tests OK")
+# long JSON lines elide hard enough that recent prompt survives
+long_rec='{"data": {"path": "/chain-info"}, "hash": "'+'a'*300+'", "seq": 9}\n'
+ctx=ps.model_context("guest@crousia:~$ cat chain.jsonl\n"+long_rec*40+"guest@crousia:~$ 2+2=")
+assert ctx.endswith("guest@crousia:~$ 2+2=") and len(ctx)<1200, (len(ctx), ctx)
+print("pot-shell long-line elision OK")

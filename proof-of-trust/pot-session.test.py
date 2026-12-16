@@ -244,3 +244,45 @@ drive(m3, [("printf '[sudo] password for guest: '; sleep 30",
       lambda: bytes(m3.scrollback).count(b"free-again") >= 2)
 os.kill(m3.pid, 9)
 print("pot-session e2e: sudo password prompt rescued by Ctrl-C OK")
+
+# --- 2+2= regression (2026-12-15): human types, pauses, mouse
+# chatter rains down, slow fetch. Machine must still type the 4.
+# Mouse/kitty/OSC terminal reports once reset the pause forever
+# and the watcher fetched zero times.
+m4 = mod.Machine()
+m4.model_enabled = True
+m4.pause_needed = 0.3
+calls4 = []
+def slow_four(text):
+    calls4.append(text)
+    time.sleep(0.8)
+    return ("4", False, None, {"content_head": "4"})
+mod.ps.ask_model_diag = slow_four
+def pump4(seconds, chatter=None):
+    end = time.time() + seconds; last = 0
+    while time.time() < end:
+        r, _, _ = _select.select([m4.master], [], [], 0.016)
+        if r:
+            try: data = os.read(m4.master, 65536)
+            except OSError: break
+            if data: m4._on_output(data)
+        if chatter and time.time() - last > 0.3:
+            m4.human_input(chatter); last = time.time()
+        m4.model_tick(time.monotonic())
+pump4(0.8)
+for ch in b"2+2=":
+    m4.human_input(bytes([ch])); pump4(0.1, b"\x1b[<35;40;12M")
+pump4(5.0, b"\x1b[<35;40;12M\x1b[?0u\x1b]11;rgb:0/0/0\x07\x1b[I")
+assert calls4, "watcher never fetched under terminal chatter"
+assert b"2+2=4" in bytes(m4.scrollback), bytes(m4.scrollback)[-500:]
+print("pot-session 2+2= under mouse chatter: machine typed 4 OK")
+# stale states clear themselves instead of blocking forever
+m4.password_prompt_at = time.monotonic() - 60
+m4.fetching.set(); m4.fetch_result.clear()
+m4.fetch_started_at = time.monotonic() - 200
+m4.model_tick(time.monotonic())
+assert m4.password_prompt_at == 0.0, "stale password prompt not cleared"
+assert not m4.fetching.is_set(), "stuck fetch not reset"
+assert m4._blocked_reason(time.monotonic()) not in ("password_prompt", "fetching")
+os.kill(m4.pid, 9)
+print("pot-session stale-state self-clear OK")

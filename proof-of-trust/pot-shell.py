@@ -39,6 +39,10 @@ class SocketRecorder:
 
     def __init__(self):
         self.sock = None
+        self._retry_at = 0.0
+        self._connect()
+
+    def _connect(self):
         try:
             self.sock = _socket.socket(_socket.AF_UNIX, _socket.SOCK_STREAM)
             self.sock.settimeout(5)
@@ -53,13 +57,31 @@ class SocketRecorder:
         elif kind == "ssh_session_end":
             kind = "guest_session_end"
             data = {}
+        # Reconnect, never give up forever: the record connection
+        # once died on a 30s idle timeout and every watcher
+        # decision after that vanished from the chain, so silence
+        # had no explanation anywhere (2026-12-15). Retry at most
+        # every 5s so a down pot-web cannot stall the stream.
         if self.sock is None:
-            return
+            if time.monotonic() < self._retry_at:
+                return
+            self._retry_at = time.monotonic() + 5
+            self._connect()
+            if self.sock is None:
+                return
         try:
             self.sock.sendall((json.dumps(
                 {"kind": kind, "data": data or {}}) + "\n").encode())
         except OSError:
             self.sock = None
+            self._retry_at = time.monotonic() + 1
+            self._connect()
+            if self.sock is not None:
+                try:
+                    self.sock.sendall((json.dumps(
+                        {"kind": kind, "data": data or {}}) + "\n").encode())
+                except OSError:
+                    self.sock = None
 
 
 def secret_mode(fd: int) -> bool:
@@ -493,16 +515,16 @@ def model_context(transcript: str) -> str:
     lines = transcript.splitlines(keepends=True)
     out, block = [], []
     def flush():
-        if len(block) > 8:
-            out.extend(block[:3])
-            out.append(f"[... {len(block)-6} lines ...]\n")
-            out.extend(block[-3:])
+        if len(block) > 6:
+            out.extend(block[:2])
+            out.append(f"[... {len(block)-4} lines ...]\n")
+            out.extend(block[-2:])
         else:
             out.extend(block)
         block.clear()
     for ln in lines:
-        if len(ln) > 400:
-            ln = ln[:200] + " [...] " + ln[-180:]
+        if len(ln) > 160:
+            ln = ln[:80] + " [...] " + ln[-70:]
         if "guest@crousia" in ln and "$" in ln:
             flush(); out.append(ln)
         else:
@@ -513,8 +535,12 @@ def model_context(transcript: str) -> str:
 def _ask_body(transcript: str):
     # n_probs 10: entropy needs the distribution, not just top-3.
     # Temperature 0: typed token = top token, gate and act agree.
+    # n_predict 24, not 60: no streaming, so the human waits for
+    # the whole generation before the first typed character. At
+    # ~14 tok/s, 60 tokens is a 4s+ silence after the pause; the
+    # gate decides on the first few tokens anyway.
     return json.dumps({
-        "prompt": model_context(transcript), "n_predict": 60, "n_probs": 10,
+        "prompt": model_context(transcript), "n_predict": 24, "n_probs": 10,
         "temperature": 0, "post_sampling_probs": False,
         "cache_prompt": True, "id_slot": 0,
         "stop": ["<|im_end|>", "<|endoftext|>"]}).encode()

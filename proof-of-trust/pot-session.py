@@ -98,6 +98,15 @@ class Machine:
         self.fetching = threading.Event()
         self.fetch_result = {}
         self.fetch_invited_at = 0.0
+        self.fetch_started_at = 0.0
+        self.human_typed_at = self.last_input
+        self.queue_since = 0.0
+        self.blocked_reason = ""
+        self.blocked_since = 0.0
+        self.blocked_logged_at = 0.0
+        self.last_decision = "start"
+        self.last_decision_at = time.monotonic()
+        self.watcher_state_at = 0.0
         self.model_enabled = not os.environ.get("POT_NO_MODEL")
         self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "1.2"))
         self.secret_keys, self.secret_intervals, self.secret_start = 0, [], None
@@ -220,18 +229,49 @@ class Machine:
     # attribute and cursor-position replies arrive on their own and
     # once reset the pause timer forever (and rang bells into the
     # transcript), so the model never saw a pause. Strip them before
-    # the PTY and never count them as input.
+    # the PTY and never count them as input. Mouse reports (SGR and
+    # legacy), kitty-keyboard and DECRPM replies, XTWINOPS reports
+    # and OSC colour replies are the same animal: the terminal
+    # answering questions nobody typed. With mouse reporting left
+    # on by an editor, merely moving the mouse over the page reset
+    # the pause forever and "2+2=" never completed (2026-12-15,
+    # reproduced locally: chatter every 0.5s, watcher fetched 0
+    # times). Human keys survive: printable text, controls, arrows
+    # and function keys (plain CSI, no private marker).
     CHATTER = re.compile(
-        rb"\x1b\[[IO]|\x1b\[\?[0-9;]*c|\x1b\[[0-9;]*R|\x1b\[>[0-9;]*c")
+        rb"\x1b\[[IO]"                          # focus in/out
+        rb"|\x1b\[<[0-9;]*[Mm]"                 # SGR mouse report
+        rb"|\x1b\[M..."                         # legacy mouse report
+        rb"|\x1b\[[?>=][0-9;]*[a-zA-Z~]"        # DA / kitty / private replies
+        rb"|\x1b\[[0-9;]*\$[a-zA-Z]"            # DECRPM and friends
+        rb"|\x1b\[[0-9;]*t"                     # XTWINOPS report
+        rb"|\x1b\[[0-9;]*R"                     # cursor position report
+        rb"|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)"  # OSC reply (colour etc)
+        rb"|\x1b\[20[01]~")                     # bracketed-paste markers
 
     # -- human input --------------------------------------------------
     def human_input(self, data: bytes):
         data = self.CHATTER.sub(b"", data)
         if not data:
             return
+        # Only meaningful keys move the timers. A leftover escape
+        # sequence (some report we have not named yet) is not a
+        # human pausing or typing; forwarding it would ring bells
+        # into the stream, counting it would starve the watcher.
+        meaningful = any(b >= 0x20 or b in (0x09, 0x0d, 0x0a, 0x03,
+                                            0x04, 0x08, 0x15, 0x17,
+                                            0x1a, 0x7f)
+                         for b in data)
+        if not meaningful:
+            return
         now = time.monotonic()
         self.last_input = now
         self.human_input_at = now
+        if any(b >= 0x20 or b in (0x0d, 0x0a, 0x03, 0x08, 0x15, 0x7f)
+               for b in data):
+            # Real typing: this, and only this, discards a fetch
+            # already in flight. Mouse/focus noise never does.
+            self.human_typed_at = now
         if self.alt_screen:
             self.alt_progress_at = now  # human editing is progress
         if self.machine_queue:
@@ -425,8 +465,79 @@ class Machine:
         finally:
             self.fetching.set()
 
+    def _decision(self, decision, diag=None):
+        self.last_decision = decision
+        self.last_decision_at = time.monotonic()
+        self.log.append("guest", "machine_watch",
+                        {"decision": decision, **(diag or {})})
+
+    def _blocked_reason(self, now):
+        """Why the watcher is not fetching, in one word. Silence
+        must explain itself — externally, via /chain-info, with
+        no SSH (2026-12-15: "totally not completing 2+2=" and no
+        way to see why)."""
+        if not self.model_enabled:
+            return "model_disabled"
+        if self.fetching.is_set():
+            return "fetching"
+        if self.machine_queue:
+            return "typing"
+        if self.password_prompt_at:
+            return "password_prompt"
+        if now < self.watch_cooldown_until:
+            return "cooldown"
+        if self.human_chars < self.hold_until and now < self.hold_until_at:
+            return "rejection_hold"
+        if now - self.last_input < self.pause_needed:
+            return "pause"
+        if now - self.last_output < 0.3 \
+                and now - self.last_input < 4:
+            return "output_settling"
+        if any(o == "machine" for _, o in self.line) \
+                and now - self.machine_line_at <= 30:
+            return "machine_line"
+        if len(self.transcript) <= 20:
+            return "transcript_short"
+        return ""
+
+    def _watcher_state(self, now):
+        if now - self.watcher_state_at < 5:
+            return
+        self.watcher_state_at = now
+        # Not chained (pot-web keeps only the latest): live state
+        # for /chain-info so no-SSH debugging can see the watcher.
+        self.log.append("guest", "watcher_state", {
+            "blocked": self._blocked_reason(now),
+            "last_decision": self.last_decision,
+            "decision_age_s": round(now - self.last_decision_at, 1),
+            "input_age_s": round(now - self.last_input, 1),
+            "output_age_s": round(now - self.last_output, 1),
+            "alt_screen": self.alt_screen,
+            "queue": len(self.machine_queue),
+            "fetching": self.fetching.is_set()})
+
     def model_tick(self, now):
         self.rescue_tick(now)
+        # Stale states clear themselves. A watcher blocked forever
+        # by a state nobody can see is the failure mode; every
+        # clear is chain-logged so the reason stays visible.
+        if self.fetching.is_set() and not self.fetch_result \
+                and self.fetch_started_at \
+                and now - self.fetch_started_at > 90:
+            self.fetching.clear()
+            self.fetch_result.clear()
+            self._decision("fetch_stuck_reset")
+        if self.password_prompt_at \
+                and now - self.password_prompt_at > 30:
+            # Rescue Ctrl-Cs already fired; if output never proved
+            # it cleared in 30s the state is stale, not a prompt.
+            self.password_prompt_at = 0.0
+            self._decision("password_prompt_stale_cleared")
+        if self.machine_queue and self.queue_since \
+                and now - self.queue_since > 60:
+            self.machine_queue = []
+            self.machine_execute = False
+            self._decision("queue_stale_cleared")
         if self.password_prompt_at \
                 and now - self.password_prompt_at >= self.password_rescue \
                 and now - self.human_input_at >= self.password_rescue \
@@ -436,8 +547,7 @@ class Machine:
                 os.write(self.master, b"\x03")
             except OSError:
                 pass
-            self.log.append("guest", "machine_watch", {
-                "decision": "password_prompt_rescue"})
+            self._decision("password_prompt_rescue")
             # Keep the prompt state until output proves it cleared;
             # retry Ctrl-C every 5s rather than once-and-stuck.
             self.password_rescue_at = now
@@ -446,32 +556,32 @@ class Machine:
             text, execute, nprob, diag = self.fetch_result.pop("value")
             self.fetching.clear()
             # Alt screen is not a discard reason: typing in an
-            # editor is editing. Human typing still wins.
-            if self.human_input_at > self.fetch_invited_at:
-                self.log.append("guest", "machine_watch", {
-                    "decision": "discarded_human_typed", **diag})
+            # editor is editing. Human typing still wins — real
+            # typing only, never terminal chatter.
+            if self.human_typed_at > self.fetch_invited_at:
+                self._decision("discarded_human_typed", diag)
             elif text:
                 self.machine_queue = ps.split_units(text)
+                self.queue_since = now
                 self.machine_execute = execute
                 self.machine_newline_prob = nprob
                 self.next_machine_at = now
                 self.log.append("guest", "machine_typed", {
                     "text": text[:200], "execute": execute,
                     "newline_prob": nprob})
-                self.log.append("guest", "machine_watch", {
-                    "decision": "typed", **diag})
+                self._decision("typed", diag)
             else:
                 # Silence must explain itself in the chain, and must
                 # not refetch the same transcript in a hot loop.
                 self.watch_cooldown_until = now + (5 if "error" in diag else 2)
-                self.log.append("guest", "machine_watch", {
-                    "decision": "error" if "error" in diag else "gate_empty",
-                    **diag})
+                self._decision(
+                    "error" if "error" in diag else "gate_empty", diag)
         if self.machine_queue and now >= self.next_machine_at:
             # Human typing interrupts; the machine's own last_input
             # must not discard its next thought (editor editing
             # cycles faster than the shell pause).
-            if now - self.human_input_at < 0.4:
+            if self.human_typed_at > self.queue_since \
+                    and now - self.human_typed_at < 0.4:
                 self.machine_queue = []
                 self.machine_execute = False
             else:
@@ -499,17 +609,7 @@ class Machine:
                             self._finish_line(by="machine")
                         self.machine_execute = False
                     self.last_input = now
-        elif (self.model_enabled and not self.machine_queue
-              and not self.password_prompt_at
-              and not self.fetching.is_set()
-              and now >= self.watch_cooldown_until
-              and (self.human_chars >= self.hold_until
-                   or now >= self.hold_until_at)
-              and now - self.last_input >= self.pause_needed
-              and now - self.last_output >= 0.3
-              and (not any(o == "machine" for _, o in self.line)
-                   or now - self.machine_line_at > 30)
-              and len(self.transcript) > 20):
+        elif not self._blocked_reason(now):
             text = ps.clean_transcript(bytes(self.transcript))
             digest = hashlib.sha256(text[-2000:].encode()).hexdigest()
             if digest == self.last_watch_hash \
@@ -518,17 +618,31 @@ class Machine:
                 # forever — this guard once silenced the model
                 # permanently when nothing else changed the screen.
                 self.watch_cooldown_until = now + 2
-                return
-            self.last_watch_hash = digest
-            self.last_watch_at = now
-            self.fetching.set()
-            self.fetch_result.clear()
-            self.fetch_invited_at = now  # human typing after this wins
-            threading.Thread(
-                target=self._fetch_worker, args=(text,),
-                daemon=True).start()
-            self.log.append("guest", "machine_watch", {
-                "decision": "called", "transcript_chars": len(text)})
+            else:
+                self.last_watch_hash = digest
+                self.last_watch_at = now
+                self.fetching.set()
+                self.fetch_result.clear()
+                self.fetch_invited_at = now  # human typing after wins
+                self.fetch_started_at = now
+                threading.Thread(
+                    target=self._fetch_worker, args=(text,),
+                    daemon=True).start()
+                self._decision("called",
+                               {"transcript_chars": len(text)})
+        # Blocked for a full minute by a state, not by a human
+        # actively typing: say so in the chain, once a minute.
+        reason = self._blocked_reason(now)
+        if reason != self.blocked_reason:
+            self.blocked_reason, self.blocked_since = reason, now
+        elif reason in ("password_prompt", "rejection_hold",
+                        "machine_line", "model_disabled",
+                        "transcript_short") \
+                and now - self.blocked_since > 60 \
+                and now - self.blocked_logged_at > 60:
+            self.blocked_logged_at = now
+            self._decision("blocked", {"blocked": reason})
+        self._watcher_state(now)
 
     # -- main loop ------------------------------------------------------
     def serve(self):

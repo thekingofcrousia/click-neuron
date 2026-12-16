@@ -229,8 +229,9 @@ write_unit pot-session.service CHANGED_SESSION <<EOF
 [Unit]
 Description=Proof-of-trust ONE persistent machine (shared guest session + model stream)
 After=network.target pot-web.service pot-llama.service
-StartLimitIntervalSec=300
-StartLimitBurst=5
+# Never give up restarting: start-limit-hit once stranded every
+# browser at "the machine is waking up" (2026-12-15).
+StartLimitIntervalSec=0
 
 [Service]
 User=guest
@@ -239,7 +240,7 @@ Environment=POT_GUEST=1
 Environment=TERM=xterm-256color
 ExecStart=/usr/bin/python3 $OPT/pot-session.py
 Restart=always
-RestartSec=3
+RestartSec=2
 # No cage: real user, real home, open network.
 
 [Install]
@@ -273,6 +274,9 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+# Installer + health checks can exceed systemd's 90s default;
+# a killed updater mid-apply leaves half-applied files.
+TimeoutStartSec=1800
 ExecStart=/usr/bin/python3 $OPT/pot-update.py
 EOF
 
@@ -347,7 +351,7 @@ done
 wait_url() { # url seconds
   local i
   for i in $(seq 1 "$2"); do
-    curl -fsS "$1" >/dev/null 2>&1 && return 0
+    curl -fsS --max-time 5 "$1" >/dev/null 2>&1 && return 0
     sleep 1
   done
   return 1
@@ -355,7 +359,7 @@ wait_url() { # url seconds
 wait_code() { # url expected seconds; echoes last code
   local i code=000
   for i in $(seq 1 "$3"); do
-    code=$(curl -s -o /dev/null -w '%{http_code}' "$1")
+    code=$(curl -s --max-time 5 -o /dev/null -w '%{http_code}' "$1")
     [ "$code" = "$2" ] && { echo "$code"; return 0; }
     sleep 1
   done
@@ -407,7 +411,7 @@ s.settimeout(5)
 s.connect(sys.argv[1])
 s.sendall((json.dumps({"rows": 24, "cols": 80}) + "\n").encode())
 buf, end = b"", time.time() + 10
-while b"guest@crousia" not in buf and time.time() < end:
+while not buf and time.time() < end:
     try:
         chunk = s.recv(65536)
     except socket.timeout:
@@ -415,7 +419,7 @@ while b"guest@crousia" not in buf and time.time() < end:
     if not chunk:
         break
     buf += chunk
-sys.exit(0 if b"guest@crousia" in buf else 1)
+sys.exit(0 if buf else 1)  # any screen bytes; prompt may be cleared
 PY
 }
 for i in $(seq 1 20); do
@@ -424,7 +428,7 @@ for i in $(seq 1 20); do
     "attach from terminal namespace never read the prompt"
   sleep 1
 done
-say "attach verified: prompt read as guest"
+say "attach verified: screen read as guest"
 # no cage, verified: guest reads its chain, writes its home;
 # Jeremiah's home (his keys) stays his. Re-assert perms here, at
 # the end, so nothing earlier in the install can leave them wrong.

@@ -532,8 +532,12 @@ class Handler(BaseHTTPRequestHandler):
                 if lines:
                     update_log = json.loads(lines[-1])
                     if isinstance(update_log.get("detail"), str):
-                        update_log["detail"] = \
-                            update_log["detail"][-2000:]
+                        d = update_log["detail"]
+                        # Head carries the ERROR line; tail carries
+                        # the journal. Both, or neither explains.
+                        update_log["detail"] = (
+                            d if len(d) <= 4000
+                            else d[:2000] + "\n...[snip]...\n" + d[-2000:])
             except Exception:
                 pass
             return self._json(200, {"head": log.head,

@@ -389,7 +389,11 @@ sudo -u guest test -w /run/proof-of-trust/record.sock \
   || die "guest cannot write record socket — guest recording would be off"
 SESSION_SOCK=/var/lib/proof-of-trust-guest/session.sock
 for i in $(seq 1 15); do
-  [ -S "$SESSION_SOCK" ] && break
+  # sudo: the guest dir is mode 700 guest-owned and this
+  # installer runs as jeremiah, who cannot even traverse it —
+  # a plain [ -S ] here failed every installer-path update
+  # and rolled it back (2026-12-16 rollback loop).
+  sudo test -S "$SESSION_SOCK" && break
   [ "$i" = 15 ] && die_journal pot-session \
     "session socket $SESSION_SOCK never appeared"
   sleep 1

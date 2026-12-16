@@ -391,10 +391,28 @@ class Handler(BaseHTTPRequestHandler):
             watcher = dict(_watcher_state)
             if watcher.get("at"):
                 watcher["age_s"] = round(time.time() - watcher.pop("at"), 1)
+            # Updater fallback log: when chain_log cannot reach
+            # the record socket (e.g. right after a rollback
+            # restart), the failure detail lands only in this
+            # file. Expose its last entry so a rolled-back
+            # update explains itself from outside — the chain
+            # is open anyway (2026-12-16 rollback loop).
+            update_log = None
+            try:
+                lines = (Path(STATE) / "self-update.log") \
+                    .read_bytes()[-65536:].splitlines()
+                if lines:
+                    update_log = json.loads(lines[-1])
+                    if isinstance(update_log.get("detail"), str):
+                        update_log["detail"] = \
+                            update_log["detail"][-2000:]
+            except Exception:
+                pass
             return self._json(200, {"head": log.head,
                                     "records": log.seq,
                                     "applied_commit": applied,
                                     "last_update": _last_update or None,
+                                    "update_log": update_log,
                                     "watcher": watcher or None})
         elif path == "/page":
             body = page_bytes()

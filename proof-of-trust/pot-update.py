@@ -75,15 +75,19 @@ def chain_log(commit, files, result, detail=""):
     ev = {"kind": "self_update", "data": {
         "commit": commit, "files": files, "result": result,
         "detail": detail[:4000]}}
-    try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        s.settimeout(5)
-        s.connect(RECORD_SOCKET)
-        s.sendall((json.dumps(ev) + "\n").encode())
-        s.close()
-        return
-    except OSError:
-        pass
+    # Retry: after a rollback pot-web was just restarted and
+    # its record socket may not be listening yet — that race
+    # silently ate every failure detail since 2026-12-15.
+    for attempt in range(10):
+        try:
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(5)
+            s.connect(RECORD_SOCKET)
+            s.sendall((json.dumps(ev) + "\n").encode())
+            s.close()
+            return
+        except OSError:
+            time.sleep(2)
     try:
         STATE.mkdir(parents=True, exist_ok=True)
         with open(STATE / "self-update.log", "a") as f:

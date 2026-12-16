@@ -209,6 +209,7 @@ def apply(sha, downloads, changed):
             (backup_dir / name).write_bytes(cur.read_bytes())
 
     if "install.sh" in changed:
+        was_healthy = session_healthy()
         # install.sh itself changed: let the new installer do the
         # whole job (units, timers, conditional restarts, verify),
         # pinned to this exact commit, as jeremiah like a manual run.
@@ -239,6 +240,22 @@ def apply(sha, downloads, changed):
                            timeout=1800, env=env)
         if r.returncode == 0:
             return "applied", "via install.sh"
+        if not was_healthy:
+            # Session was down before the update; installer verify
+            # failing on that same down session must not roll back
+            # the fix. Keep new files/units, restart, let the
+            # supervisor/watchdog heal it.
+            systemctl("daemon-reload")
+            for svc in ("pot-web.service", "pot-session.service",
+                        "pot-terminal.service"):
+                systemctl("reset-failed", svc)
+            systemctl("restart", "pot-web.service",
+                      "pot-session.service", "pot-terminal.service")
+            out = r.stdout + r.stderr
+            print("pot-update: installer failed but session was "
+                  "unhealthy before; keeping new code. Tail:\n"
+                  + out[-4000:], file=sys.stderr)
+            return "applied", "installer verify failed; session was unhealthy before, kept new code"
         rollback(backup_dir, changed)
         for name, data in unit_backup.items():
             (unit_dir / name).write_bytes(data)

@@ -14,6 +14,7 @@ import fcntl
 import json
 import os
 import select
+import signal
 import socket
 import struct
 import sys
@@ -52,7 +53,7 @@ def connect_waiting(buffered):
             if not data:
                 return None, buffered
             buffered += data
-        delay = min(delay * 1.6, 3.0)
+        delay = min(delay * 1.6, 1.0)  # reattach fast; user waits
 
 
 def handshake(sock):
@@ -66,9 +67,19 @@ def handshake(sock):
 
 
 def main():
+    # Ctrl-C is a byte for the session shell, never a signal to
+    # us: ISIG off on the ttyd PTY, SIGINT/SIGQUIT/SIGTSTP ignored
+    # in-process. With ISIG on, the browser's 0x03 generated
+    # SIGINT to pot-attach itself and disconnected the website
+    # instead of interrupting the foreground process (2026-12-15).
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGQUIT, signal.SIG_IGN)
+    signal.signal(signal.SIGTSTP, signal.SIG_IGN)
     old = termios.tcgetattr(0)
     raw = termios.tcgetattr(0)
-    raw[3] &= ~(termios.ICANON | termios.ECHO)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG
+                | termios.IEXTEN)
+    raw[0] &= ~(termios.IXON | termios.ICRNL)
     raw[6][termios.VMIN] = 1
     raw[6][termios.VTIME] = 0
     termios.tcsetattr(0, termios.TCSANOW, raw)

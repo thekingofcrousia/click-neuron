@@ -15,7 +15,7 @@ assert out=="" and ex is False
 toks=[T(" a",.9)]*5+[T(" b",.05),T(" c",.9)]
 out,ex,_=ps.gate_tokens(toks); assert out==" a"*5
 # transcript cleaning
-assert ps.clean_transcript(b"\x1b[01;32mguest@crousia\x1b[0m:~$ ls\r\nfile\r\n")=="guest@crousia:~$ ls\nfile\n"
+assert ps.clean_transcript(b"\x1b[01;32mguest@crousia\x1b[0m:~$ ls\r\nfile\r\n")==b"\x1b[01;32mguest@crousia\x1b[0m:~$ ls\r\nfile\r\n".decode()  # raw stream, no translation
 # interactive/full-screen/hanging: typed-only, never machine-executed
 for cmd in ["nano notes.txt", "vim x.py", "less /etc/hosts", "top",
             "man ls", "python3", "python", "node", "sleep 60",
@@ -39,3 +39,16 @@ assert ps.rescue_keys("nano x")==b"\x18"
 assert ps.rescue_keys("vim x")==b"\x1b:q!\r"
 assert ps.rescue_keys("less x")==b"q"
 print("pot-shell gate tests 5/5 + interactive/alt-screen rescue")
+
+# control keys are their own tokens; ^ is just a caret
+out,ex,_=ps.gate_tokens([T("<CTRL-C>",.9),T(" echo",.9),T(" ^C",.9),T("\n",.9)])
+assert out=="<CTRL-C> echo ^C" and ex is True, (out,ex)
+assert ps.key_bytes("<CTRL-C>")==b"\x03"
+assert ps.key_bytes("<CTRL-X>")==b"\x18"
+assert ps.key_bytes("<ESC>")==b"\x1b"
+assert ps.key_bytes("^") is None and ps.key_bytes("^C") is None
+assert ps.split_units("a<CTRL-C>b^c")==["a","<CTRL-C>","b","^","c"]
+# low-confidence key token is gated like anything else
+out,ex,_=ps.gate_tokens([T(" a",.9)]*5+[T("<CTRL-C>",.05)])
+assert out==" a"*5, out
+print("pot-shell key-token tests OK")

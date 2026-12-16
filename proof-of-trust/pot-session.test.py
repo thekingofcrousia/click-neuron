@@ -116,3 +116,32 @@ assert m.alt_screen is False
 os.kill(m.pid, 9)
 print("pot-session rescue tests: sanitized restore, machine editor "
       "rescued, human editor untouched OK")
+
+# --- continuous cycle: alone, it keeps going at its own frequency.
+# No heartbeat, no schedule, no human needed. Confidence decides.
+calls = []
+def fake_model(text):
+    calls.append(text)
+    return ("echo cycle", True, 0.9, {})
+mod.ps.ask_model_diag = fake_model
+mod.slot_action = lambda action: None
+m2 = mod.Machine()
+m2.model_enabled = True
+m2.transcript = bytearray(b"guest@crousia:~$ ")
+m2.last_input = m2.human_input_at = time.monotonic() - 10
+m2.last_output = time.monotonic() - 10
+end = time.time() + 6
+while time.time() < end:
+    r, _, _ = _select.select([m2.master], [], [], 0.016)
+    if r:
+        try:
+            data = os.read(m2.master, 65536)
+        except OSError:
+            break
+        if data:
+            m2._on_output(data)
+    m2.model_tick(time.monotonic())
+assert len(calls) >= 2, f"machine did not keep cycling alone: {calls}"
+assert bytes(m2.scrollback).count(b"cycle") >= 2, bytes(m2.scrollback)
+os.kill(m2.pid, 9)
+print(f"pot-session continuous-cycle test OK ({len(calls)} thoughts, no human)")

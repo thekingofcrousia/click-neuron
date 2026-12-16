@@ -85,20 +85,56 @@ def secret_mode(fd: int) -> bool:
 # typed-but-unexecuted for the human's own Enter, or erasure.
 GATE = {"window": 5, "start_avg": 0.25, "floor": 0.10,
         "hard_floor": 0.02, "newline_bar": 0.50}
+
+# Control keys are their own tokens, distinct from literal text:
+# the model outputs <CTRL-C> to mean the key, and ^ stays a caret.
+# Token-level distinction is the known solution — no guessing from
+# punctuation. Same confidence gate applies to key tokens.
+KEY_TOKEN = re.compile(
+    r"<CTRL-[A-Z]>|<ALT-.>|<ESC>|<TAB>|<ENTER>|<BACKSPACE>"
+    r"|<UP>|<DOWN>|<LEFT>|<RIGHT>")
+KEY_LEGEND = ("[keys you can type: <CTRL-C> <CTRL-D> <CTRL-X> "
+              "<CTRL-Z> <CTRL-U> <ESC> <TAB> <ENTER> <BACKSPACE> "
+              "<UP> <DOWN> <LEFT> <RIGHT>]\n")
+
+def key_bytes(unit: str):
+    """PTY bytes for a key token, or None if unit is plain text."""
+    if unit == "<ESC>":
+        return b"\x1b"
+    if unit == "<TAB>":
+        return b"\t"
+    if unit == "<ENTER>":
+        return b"\r"
+    if unit == "<BACKSPACE>":
+        return b"\x7f"
+    if unit in ("<UP>", "<DOWN>", "<LEFT>", "<RIGHT>"):
+        return {"<UP>": b"\x1b[A", "<DOWN>": b"\x1b[B",
+                "<LEFT>": b"\x1b[D", "<RIGHT>": b"\x1b[C"}[unit]
+    m = re.fullmatch(r"<CTRL-([A-Z])>", unit)
+    if m:
+        return bytes([ord(m.group(1)) - 64])
+    m = re.fullmatch(r"<ALT-(.)>", unit)
+    if m:
+        return b"\x1b" + m.group(1).encode()
+    return None
+
+def split_units(text: str):
+    """Split gated text into typing units: key tokens whole,
+    everything else one character at a time."""
+    units, pos = [], 0
+    for m in KEY_TOKEN.finditer(text):
+        units.extend(text[pos:m.start()])
+        units.append(m.group(0))
+        pos = m.end()
+    units.extend(text[pos:])
+    return units
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
 
 def clean_transcript(raw: bytes) -> str:
-    text = raw.decode("utf-8", "replace")
-    text = ANSI.sub("", text).replace("\r\n", "\n").replace("\r", "\n")
-    text = "".join(c for c in text if c >= " " or c in "\n\t")
-    # Attach-client chatter is not the machine's stream: waking
-    # banners and bell spam once polluted the persistent transcript
-    # until the model no longer knew what it was continuing.
-    lines = [ln for ln in text.split("\n")
-             if "the machine is waking up" not in ln]
-    text = "\n".join(lines)
-    text = re.sub(r"\n{3,}", "\n\n", text)
-    return text
+    """The stream, as-is. VM output is model input at the same
+    level model output is VM input: one symbol stream both
+    directions, ANSI and all. No translation layer."""
+    return raw.decode("utf-8", "replace")
 
 # The model typed itself into nano and got stuck there (2026-12-15):
 # a full-screen editor is a room with no door the stream can find.
@@ -246,19 +282,31 @@ def rescue_keys(command: str):
 
 def gate_tokens(toks):
     """toks: [{token, logprob}] -> (text_to_type, execute, newline_prob).
-    Hysteresis gate; stops before first newline token, whose
-    probability decides execution separately."""
+    Hysteresis gate; stops before first newline/<ENTER>, whose
+    probability decides execution separately. Key tokens
+    (<CTRL-C> etc.) are content, gated like any other token;
+    literal ^ is just a caret."""
     def prob(t):
         lp = t.get("logprob")
         return math.exp(lp) if isinstance(lp, (int, float)) else None
-    first = []
+    # Flatten model tokens into units: key tokens whole, text as-is.
+    units = []  # (text, prob)
     for t in toks:
-        tok = t.get("token") or ""
+        tok, pr = t.get("token") or "", prob(t)
+        pos = 0
+        for m in KEY_TOKEN.finditer(tok):
+            if m.start() > pos:
+                units.append((tok[pos:m.start()], pr))
+            units.append((m.group(0), pr))
+            pos = m.end()
+        if pos < len(tok):
+            units.append((tok[pos:], pr))
+    first = []
+    for tok, pr in units:
         if tok.strip() == "" and "\n" not in tok:
             continue
-        if "\n" in tok:
+        if "\n" in tok or tok == "<ENTER>":
             break
-        pr = prob(t)
         if pr is None:
             break
         first.append(pr)
@@ -267,21 +315,19 @@ def gate_tokens(toks):
     if not first or sum(first) / len(first) < GATE["start_avg"]:
         return "", False, None
     out, seen = "", 0
-    for t in toks:
-        tok = t.get("token") or ""
-        pr = prob(t)
-        if "\n" in tok:
-            before = tok.split("\n")[0]
+    for tok, pr in units:
+        if "\n" in tok or tok == "<ENTER>":
+            before = tok.split("\n")[0] if tok != "<ENTER>" else ""
             if before and pr is not None and pr >= GATE["hard_floor"]:
                 out += before
-            execute = bool(out.strip()) and pr is not None \
-                and pr >= GATE["newline_bar"]
-            if execute and interactive_reason(out):
+            execute = bool(KEY_TOKEN.sub("", out).strip()) \
+                and pr is not None and pr >= GATE["newline_bar"]
+            if execute and interactive_reason(KEY_TOKEN.sub("", out)):
                 # Confident is not enough: editors/pagers/hangs are
                 # typed-only, awaiting the human's own Enter.
                 execute = False
             return out, execute, pr
-        if tok.strip() == "":
+        if tok.strip() == "" and key_bytes(tok) is None:
             out += tok
             continue
         if pr is None or pr < GATE["hard_floor"]:
@@ -524,7 +570,7 @@ def main() -> int:
                 # Only type if the human is still pausing and the
                 # stream hasn't moved under the thought.
                 if text and human_input_at <= fetch_invited_at:
-                    machine_queue = list(text)
+                    machine_queue = split_units(text)
                     machine_execute = execute
                     machine_newline_prob = nprob
                     next_machine_at = now
@@ -537,8 +583,9 @@ def main() -> int:
                     machine_execute = False
                 else:
                     ch = machine_queue.pop(0)
-                    os.write(master, ch.encode())
-                    if ch >= " ":
+                    kb = key_bytes(ch)
+                    os.write(master, kb if kb is not None else ch.encode())
+                    if kb is None and ch >= " ":
                         line.append((ch, "machine"))
                         machine_tail += 1
                     next_machine_at = now + 0.09  # human tempo

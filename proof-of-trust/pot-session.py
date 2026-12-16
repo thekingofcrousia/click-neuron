@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""ONE persistent machine. This daemon owns the single guest shell,
+"""ONE persistent machine. This daemon owns the single shell,
 the single screen, and the single stream the model reads. Every
 browser attaches to the same session (via pot-attach.py under ttyd);
 disconnecting changes nothing — the machine keeps doing its self.
@@ -11,8 +11,10 @@ slot is saved/restored so KV state survives restarts too. After a
 restart the screen comes back and a fresh prompt appears under it;
 shell cwd/env/jobs are the only things that reset.
 
-Guest sandbox walls are the unit's job (pot-session.service), same
-as the old per-browser terminal. Recording goes through pot-web's
+No cage: the shell runs as a real user (guest) with a real home,
+network, and read access to its own chain. Not root, not
+Jeremiah's keys — that is the only wall. Recording goes through
+pot-web's
 record socket; machine chars are tagged and never trained on.
 Password content is never recorded: timing/length only at prompts.
 """
@@ -82,7 +84,6 @@ class Machine:
         self.hold_until_at = 0.0
         self.watch_cooldown_until = 0.0
         self.last_watch_hash = None
-        self.need_human = False  # one thought per human pause
         self.machine_queue = []
         self.machine_execute = False
         self.machine_newline_prob = None
@@ -94,7 +95,7 @@ class Machine:
         self.fetch_result = {}
         self.fetch_invited_at = 0.0
         self.model_enabled = not os.environ.get("POT_NO_MODEL")
-        self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "2.5"))
+        self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "1.2"))
         self.secret_keys, self.secret_intervals, self.secret_start = 0, [], None
         # Alternate-screen (full-screen app) tracking + rescue. The
         # model typed itself into nano and stuck there (2026-12-15);
@@ -120,6 +121,12 @@ class Machine:
             data = STATE_FILE.read_bytes()[-SCROLLBACK_CAP:]
         except OSError:
             data = b""
+        if not data:
+            # First boot: the key tokens enter the stream itself,
+            # on the screen, same level as everything else.
+            seed = ps.KEY_LEGEND.encode()
+            self.scrollback.extend(seed)
+            self.transcript.extend(seed)
         if data:
             # Never replay a dead editor onto a fresh browser: if the
             # saved screen died inside nano/vim/less, cut it there.
@@ -187,7 +194,6 @@ class Machine:
         now = time.monotonic()
         self.last_input = now
         self.human_input_at = now
-        self.need_human = False
         if self.alt_screen and self.alt_origin in ("machine", "mixed"):
             # Human is poking at the stuck editor: give them a few
             # seconds to get out themselves, but rescue anyway by
@@ -289,7 +295,6 @@ class Machine:
             self.alt_origin = None
             self.alt_command = ""
             self.rescue_stage = 0
-            self.need_human = True  # let the prompt settle; no pounce
             self.last_input = now
         self.scrollback.extend(data)
         del self.scrollback[:-SCROLLBACK_CAP]
@@ -367,7 +372,7 @@ class Machine:
                 self.log.append("guest", "machine_watch", {
                     "decision": "discarded_human_typed", **diag})
             elif text:
-                self.machine_queue = list(text)
+                self.machine_queue = ps.split_units(text)
                 self.machine_execute = execute
                 self.machine_newline_prob = nprob
                 self.next_machine_at = now
@@ -379,7 +384,7 @@ class Machine:
             else:
                 # Silence must explain itself in the chain, and must
                 # not refetch the same transcript in a hot loop.
-                self.watch_cooldown_until = now + 20
+                self.watch_cooldown_until = now + (5 if "error" in diag else 2)
                 self.log.append("guest", "machine_watch", {
                     "decision": "error" if "error" in diag else "gate_empty",
                     **diag})
@@ -392,14 +397,17 @@ class Machine:
                 self.machine_execute = False
             else:
                 ch = self.machine_queue.pop(0)
-                os.write(self.master, ch.encode())
-                if ch >= " ":
+                kb = ps.key_bytes(ch)
+                os.write(self.master, kb if kb is not None else ch.encode())
+                if kb is not None:
+                    if ch == "<BACKSPACE>" and self.line:
+                        self.line.pop()
+                    elif ch in ("<CTRL-C>", "<CTRL-U>"):
+                        self.line = []
+                elif ch >= " ":
                     self.line.append((ch, "machine"))
                 self.next_machine_at = now + 0.09
                 if not self.machine_queue:
-                    # One thought per human pause: no chain-reaction
-                    # typing until a human speaks again.
-                    self.need_human = True
                     if self.machine_execute:
                         # Defense in depth: even if the gate said
                         # execute, interactive/hanging commands are
@@ -419,18 +427,17 @@ class Machine:
         elif (self.model_enabled and not self.machine_queue
               and not self.alt_screen
               and not self.fetching.is_set()
-              and not self.need_human
               and now >= self.watch_cooldown_until
               and (self.human_chars >= self.hold_until
                    or now >= self.hold_until_at)
               and now - self.last_input >= self.pause_needed
-              and (now - self.last_output >= 0.8
-                   or now - self.last_input >= self.pause_needed + 4)
+              and now - self.last_output >= 0.3
+              and not any(o == "machine" for _, o in self.line)
               and len(self.transcript) > 20):
             text = ps.clean_transcript(bytes(self.transcript))
             digest = hashlib.sha256(text[-2000:].encode()).hexdigest()
             if digest == self.last_watch_hash:
-                self.watch_cooldown_until = now + 20
+                self.watch_cooldown_until = now + 2
                 return
             self.last_watch_hash = digest
             self.fetching.set()
@@ -464,7 +471,7 @@ class Machine:
         while self.running:
             rlist = [listener, self.master] + list(self.clients)
             try:
-                r, _, _ = select.select(rlist, [], [], 0.05)
+                r, _, _ = select.select(rlist, [], [], 0.016)
             except (OSError, ValueError):
                 r = []
             for src in r:

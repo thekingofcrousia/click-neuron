@@ -2,14 +2,16 @@
 # Proof-of-trust stage 2, OPEN edition: web terminal + local Liquid
 # model, no password anywhere public. Radical openness is the proof;
 # a guard on the toy would contradict it. Jeremiah's SSH key remains
-# his own door. The public terminal is a sandboxed `guest` user:
-# no sudo, no access to Jeremiah's home / chain state / /etc secrets,
-# CPU+memory+process caps, session timeout, no outbound network —
-# and every keystroke still recorded into the chain, which is the
-# point. The model endpoint is open with rate limits + token caps.
+# his own door. Every keystroke is still recorded into the chain,
+# which is the point. The model endpoint is open with rate limits.
 #
 # Idempotent: safe to re-run. Re-running also REMOVES the old web
 # password hash if one exists.
+#
+# No cage (Jeremiah, 2026-12-15): the session shell is a real user
+# with a real home, network, and read access to its own chain; it
+# can install things in its home. Not root, not Jeremiah's keys.
+# That is the only wall. Password content is still never recorded.
 set -euo pipefail
 
 RAW_BASE="${POT_RAW_BASE:-https://raw.githubusercontent.com/thekingofcrousia/click-neuron/main/proof-of-trust}"
@@ -39,7 +41,7 @@ if [ -f /etc/proof-of-trust/web-auth.json ]; then
   say "removed the old web password hash — the toy is open"
 fi
 
-# ---- guest user: the public terminal's sandbox ----
+# ---- guest user: a real user, no cage ----
 if ! id guest >/dev/null 2>&1; then
   say "creating guest user (locked password, no sudo)"
   sudo useradd --create-home --shell /bin/bash guest
@@ -49,20 +51,21 @@ sudo gpasswd -d guest sudo >/dev/null 2>&1 || true
 sudo gpasswd -d guest adm >/dev/null 2>&1 || true
 # Walls guest cannot read past. Jeremiah's SSH access is untouched.
 sudo chmod 700 /home/jeremiah
-sudo install -d -m 750 -o root -g jeremiah /etc/proof-of-trust
-sudo chmod 750 /var/lib/proof-of-trust 2>/dev/null || true
+sudo install -d -m 755 -o root -g jeremiah /etc/proof-of-trust
+# The machine can read its own chain — it is its memory, in the open.
+sudo install -d -m 755 -o jeremiah -g jeremiah /var/lib/proof-of-trust
+[ -f /var/lib/proof-of-trust/chain.jsonl ] && \
+  sudo chmod 644 /var/lib/proof-of-trust/chain.jsonl || true
 sudo install -d -m 700 -o guest -g guest /var/lib/proof-of-trust-guest
 sudo install -d -m 750 -o jeremiah -g jeremiah /var/lib/proof-of-trust/slots
-sudo chown jeremiah:jeremiah /home/guest
+sudo chown guest:guest /home/guest
 sudo chmod 755 /home/guest
-# A welcome mat in guest's home (tmpfs overlays it at runtime; this
-# is the on-disk seed for when the unit is stopped).
 sudo tee /home/guest/README.txt >/dev/null <<'EOF'
 welcome to crousia. you are guest on a real machine.
-everything you type here is remembered by the chain --
-keystroke timing and commands, in the open, forever.
+this home is yours and it persists. the network is open.
+your chain is at /var/lib/proof-of-trust/chain.jsonl --
+everything typed here is remembered there, in the open, forever.
 that is the proof of trust: nothing hidden, nothing guarded.
-play nice. the little model lives at crousia.com.
 EOF
 sudo chown guest:guest /home/guest/README.txt
 
@@ -199,30 +202,7 @@ Environment=POT_GUEST=1
 ExecStart=/usr/local/bin/ttyd --interface 127.0.0.1 --port 7681 --writable --max-clients 16 --client-option fontSize=16 --client-option scrollback=2000 /usr/bin/python3 $OPT/pot-attach.py
 Restart=on-failure
 RestartSec=10
-# Sandbox: guest plays in a small room. No sudo (not in the group),
-# no Jeremiah home / chain state / /etc secrets, ephemeral home,
-# no outbound network, hard resource ceilings.
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=tmpfs
-BindPaths=/home/guest
-TemporaryFileSystem=/home/guest:size=256M,mode=1777
-# '-' = tolerate missing path (ProtectHome=tmpfs already hides
-# the real /home; /home/jeremiah does not exist in the namespace
-# and a bare entry fails the unit with 226/NAMESPACE).
-InaccessiblePaths=-/home/jeremiah -/var/lib/proof-of-trust -/etc/proof-of-trust
-# /var/lib/proof-of-trust-guest holds session.sock (guest-owned);
-# attach must see it inside this namespace. The dir is created by
-# install before units start, so the bind is real, not '-'-skipped.
-ReadWritePaths=/home/guest -/run/proof-of-trust /var/lib/proof-of-trust-guest
-IPAddressAllow=localhost
-IPAddressDeny=any
-MemoryMax=512M
-CPUQuota=50%
-TasksMax=64
-LimitNPROC=128
-LimitFSIZE=64M
+# No cage: real user, real home, open network.
 
 [Install]
 WantedBy=multi-user.target
@@ -232,8 +212,7 @@ EOF
 # screen, and model stream. Browsers attach/detach; the session
 # itself never times out and survives ttyd restarts. Transcript
 # AND session.sock live in /var/lib/proof-of-trust-guest
-# (guest-owned, separate from chain state guest still cannot
-# read). NOT /run/proof-of-trust: that dir is jeremiah-owned 0755
+# (guest-owned). NOT /run/proof-of-trust: that dir is jeremiah-owned 0755
 # (pot-web RuntimeDirectory), so guest binding a socket there died
 # EACCES and browsers stuck at "waking up" (2026-12-15).
 write_unit pot-session.service CHANGED_SESSION <<EOF
@@ -250,21 +229,7 @@ Environment=POT_GUEST=1
 ExecStart=/usr/bin/python3 $OPT/pot-session.py
 Restart=always
 RestartSec=3
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectSystem=strict
-ProtectHome=tmpfs
-BindPaths=/home/guest
-TemporaryFileSystem=/home/guest:size=256M,mode=1777
-InaccessiblePaths=-/home/jeremiah -/var/lib/proof-of-trust -/etc/proof-of-trust
-ReadWritePaths=/home/guest -/run/proof-of-trust /var/lib/proof-of-trust-guest
-IPAddressAllow=localhost
-IPAddressDeny=any
-MemoryMax=512M
-CPUQuota=50%
-TasksMax=64
-LimitNPROC=128
-LimitFSIZE=64M
+# No cage: real user, real home, open network.
 
 [Install]
 WantedBy=multi-user.target
@@ -317,12 +282,12 @@ EOF
 sudo systemctl daemon-reload
 sudo systemctl enable pot-web.service pot-session.service pot-terminal.service pot-llama.service
 # If pot-web changed, its runtime dir may be newly created; restart
-# the terminal too so its sandbox namespace binds the real
+# the terminal too so it binds the real
 # /run/proof-of-trust (a namespace started before the dir existed
 # cannot see the record socket, and guest recording would stay off).
 [ "$CHANGED_WEB" = 1 ] && CHANGED_TERM=1
-# Same for the session: if its unit/socket dir changed, the
-# terminal's mount namespace must re-bind to see session.sock.
+# Same for the session: if its unit/socket dir changed, restart
+# the terminal too so attach sees the current session.sock.
 [ "$CHANGED_SESSION" = 1 ] && CHANGED_TERM=1
 sudo systemctl enable --now pot-update.timer
 # Restart only what changed (or what is not running). The model in
@@ -411,11 +376,9 @@ for i in $(seq 1 15); do
 done
 systemctl is-active --quiet pot-session.service \
   || die_journal pot-session "pot-session.service is not active"
-# REALLY attach, from inside the terminal unit's mount namespace as
-# guest — the exact path a browser takes. Socket-exists-on-host
-# once passed while attach inside the namespace could not connect
-# (2026-12-15); only reading the prompt proves the whole chain:
-# namespace bind + dir permissions + daemon listening + shell up.
+# REALLY attach as guest — the exact path a browser takes. Only
+# reading the prompt proves the whole chain: dir permissions +
+# daemon listening + shell up.
 attach_ok() {
   local pid
   pid=$(systemctl show -p MainPID --value pot-terminal.service)
@@ -445,13 +408,17 @@ for i in $(seq 1 20); do
     "attach from terminal namespace never read the prompt"
   sleep 1
 done
-say "attach verified: prompt read from inside terminal namespace"
-# guest really cannot read the walls:
-if sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl; then
-  die "guest can read chain state — sandbox wall failed"
+say "attach verified: prompt read as guest"
+# no cage, verified: guest reads its chain, writes its home;
+# Jeremiah's home (his keys) stays his.
+if [ -f /var/lib/proof-of-trust/chain.jsonl ]; then
+  sudo -u guest test -r /var/lib/proof-of-trust/chain.jsonl \
+    || die "guest cannot read its own chain — cage is back"
 fi
+sudo -u guest test -w /home/guest \
+  || die "guest cannot write its own home — cage is back"
 if sudo -u guest test -r /home/jeremiah; then
-  die "guest can read /home/jeremiah — sandbox wall failed"
+  die "guest can read /home/jeremiah — Jeremiah's keys must stay his"
 fi
 
 cat <<'DONE'
@@ -472,12 +439,21 @@ All up, and open. No password anywhere. From your phone:
              it stops instantly. /terminal is the same door;
              /page is the old writing page, unadvertised.
 
-  Sandboxed:
-             no sudo, cannot read your home, the chain state, or
-             /etc/proof-of-trust; the session itself persists, small CPU/
-             memory/process caps, no outbound network, home wipes
-             on restart. Every keystroke is recorded into the
-             chain through pot-shell. That recording is the point.
+  No cage:
+             a real user with a real home that persists, open
+             network, and read access to its own chain. It can
+             install things in its home. Not root, not your keys.
+             Every keystroke is recorded into the chain; password
+             content never is. That recording is the point.
+
+  Its clock:
+             no schedule, no heartbeat. The loop cycles like the
+             click neuron; each cycle it reads the stream and
+             model confidence decides type or wait. When you are
+             there your tempo dominates because the stream moves
+             with you. Alone, it continues at its own frequency.
+             Control keys are their own tokens (<CTRL-C> and
+             friends); ^ is just a caret.
 
   Model      https://crousia.com/v1/chat/completions
              open, rate-limited, max_tokens capped server-side.

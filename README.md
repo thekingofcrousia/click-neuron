@@ -114,3 +114,24 @@ there is NO confidence gate and the page says so instead of faking
 a number; the pause and your backspace are the gates. No random
 distribution anywhere. No statistics teacher, no baked-in bigrams —
 the model is the teacher, live.
+
+## Crousia (`proof-of-trust/`, live at https://crousia.com)
+
+The fourth rung: this repo, running itself on a server.
+
+`proof-of-trust/` is the source of crousia.com — one persistent
+guest terminal, one stream, screen and KV cache the same thing.
+A small local model (LiquidAI LFM2.5-1.2B) completes the stream
+only when its entropy gate is decided; otherwise honest silence.
+Everything typed there — by the owner, by the machine, by
+strangers who find the open terminal — is recorded in a public
+hash chain, in the open, forever. That is the proof of trust:
+nothing hidden, nothing guarded.
+
+The loop is recursive: this repo deploys itself to the box via
+its own self-updater, the box's README points back to this repo,
+and reading that README is recorded in the chain. The machine
+mentions itself so visitors can find where it came from.
+
+Other developers are welcome to request inclusion in the GitHub
+development. Collaboration is encouraged.

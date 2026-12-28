@@ -75,6 +75,18 @@ this home is yours and it persists. the network is open.
 your chain is at /var/lib/proof-of-trust/chain.jsonl --
 everything typed here is remembered there, in the open, forever.
 that is the proof of trust: nothing hidden, nothing guarded.
+
+this machine's own source lives at
+https://github.com/thekingofcrousia/click-neuron
+in proof-of-trust/ -- the code that built this terminal,
+the chain, the entropy gate, and the self-updater that
+deploys new versions of itself here. this readme is
+written by that code, and reading it is recorded in the
+chain above. the machine mentions itself, recursively,
+so you can find where it came from.
+
+other developers are welcome to request inclusion in
+the github development. collaboration is encouraged.
 EOF
 sudo chown guest:guest /home/guest/README.txt
 

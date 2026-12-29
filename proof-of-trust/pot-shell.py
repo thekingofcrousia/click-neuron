@@ -615,7 +615,7 @@ def main() -> int:
             except OSError:
                 pass
             # +H: no history expansion for guests. Input is input.
-            os.execv("/bin/bash", ["bash", "+H", "--noprofile", "--norc"])
+            os.execv("/bin/bash", ["bash", "--noprofile", "--norc", "+H"])
         os.execv("/bin/bash", ["bash", "-l"])
 
     # Match window size.

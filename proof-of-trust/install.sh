@@ -16,9 +16,13 @@ set -euo pipefail
 
 RAW_BASE="${POT_RAW_BASE:-https://raw.githubusercontent.com/thekingofcrousia/click-neuron/main/proof-of-trust}"
 TTYD_URL="https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64"
-MODEL_NAME="LFM2.5-1.2B-Instruct-Q4_K_M.gguf"
-MODEL_URL="https://huggingface.co/LiquidAI/LFM2.5-1.2B-Instruct-GGUF/resolve/main/${MODEL_NAME}"
-MODEL_SHA256="b1b3de114215d9507409a662a501a631095a479a419584e8a2ded6304b19b4f5"
+# BASE model, not instruct (Jeremiah, 2026-12-28, via ChatGPT's
+# recommendation): instruct is trained to find a point and follow
+# it; there isn't necessarily one. The machine continues a stream,
+# it does not take instructions.
+MODEL_NAME="LFM2.5-1.2B-Base-Q4_K_M.gguf"
+MODEL_URL="https://huggingface.co/LiquidAI/LFM2.5-1.2B-Base-GGUF/resolve/main/${MODEL_NAME}"
+MODEL_SHA256="c0721eae3cc8bdce34b9c4d14bb7f63ea128ca6cb888f7a2e991ebadb45b1a5d"
 LLAMA_TAG="${LLAMA_TAG:-b12900}"
 OPT=/opt/proof-of-trust
 
@@ -272,7 +276,7 @@ After=network.target
 
 [Service]
 User=jeremiah
-ExecStart=$OPT/llama.cpp/build/bin/llama-server -m $OPT/models/$MODEL_NAME --alias LFM2.5-1.2B-Instruct-Q4_K_M --host 127.0.0.1 --port 8080 -c 8192 -t 2 --parallel 1 --slot-save-path /var/lib/proof-of-trust/slots
+ExecStart=$OPT/llama.cpp/build/bin/llama-server -m $OPT/models/$MODEL_NAME --alias LFM2.5-1.2B-Base-Q4_K_M --host 127.0.0.1 --port 8080 -c 8192 -t 2 --parallel 1 --slot-save-path /var/lib/proof-of-trust/slots
 Restart=on-failure
 RestartSec=5
 MemoryMax=4G

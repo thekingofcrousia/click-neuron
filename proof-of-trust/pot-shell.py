@@ -614,7 +614,8 @@ def main() -> int:
                 os.chdir("/home/guest")
             except OSError:
                 pass
-            os.execv("/bin/bash", ["bash", "--noprofile", "--norc"])
+            # +H: no history expansion for guests. Input is input.
+            os.execv("/bin/bash", ["bash", "+H", "--noprofile", "--norc"])
         os.execv("/bin/bash", ["bash", "-l"])
 
     # Match window size.

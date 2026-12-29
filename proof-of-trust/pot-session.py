@@ -190,7 +190,10 @@ class Machine:
             except OSError:
                 pass
             try:
-                os.execv("/bin/bash", ["bash", "--noprofile", "--norc"])
+                # +H: no history expansion. Input is input --
+                # "Hello bro!!!" must reach the machine as typed,
+                # not rewritten by bash into a previous command.
+                os.execv("/bin/bash", ["bash", "+H", "--noprofile", "--norc"])
             except OSError:
                 os._exit(127)  # never return into the daemon as a copy
         return pid, master

@@ -93,6 +93,25 @@ other developers are welcome to request inclusion in
 the github development. collaboration is encouraged.
 EOF
 sudo chown guest:guest /home/guest/README.txt
+# No untracked SSH access (Jeremiah, 2026-12-29): a visitor agent
+# planted public keys in guest's authorized_keys and grepped the
+# box for API keys. The terminal stays open and recorded; SSH is
+# Jeremiah's door only. Remove planted keys, lock the directory,
+# and state it in sshd config explicitly, not just in the image.
+sudo chattr -i /home/guest/.ssh/authorized_keys /home/guest/.ssh 2>/dev/null || true
+sudo rm -rf /home/guest/.ssh
+sudo install -d -m 755 -o root -g root /home/guest/.ssh
+sudo install -m 644 -o root -g root /dev/null /home/guest/.ssh/authorized_keys
+sudo chattr +i /home/guest/.ssh/authorized_keys /home/guest/.ssh 2>/dev/null || true
+sudo install -d -m 755 -o root -g root /etc/ssh/sshd_config.d
+printf 'AllowUsers jeremiah\nDenyUsers guest\n' \
+  | sudo tee /etc/ssh/sshd_config.d/10-proof-of-trust.conf >/dev/null
+sudo chmod 644 /etc/ssh/sshd_config.d/10-proof-of-trust.conf
+if sudo sshd -t 2>/dev/null; then
+  sudo systemctl reload sshd 2>/dev/null || sudo systemctl restart sshd 2>/dev/null || true
+else
+  die "sshd config invalid after proof-of-trust drop-in"
+fi
 
 # ---- packages (skipped on self-update when tools already exist) ----
 # python3-pip + python-is-python3: the machine reached for

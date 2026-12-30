@@ -111,6 +111,11 @@ class Machine:
         self.watcher_state_at = 0.0
         self.model_enabled = not os.environ.get("POT_NO_MODEL")
         self.pause_needed = float(os.environ.get("POT_MODEL_PAUSE", "1.2"))
+        # Timing rung: L0 prediction drives pause + tempo.
+        self.timing = ps.TimingDriver()
+        self.timing_diag = self.timing.predict(0)
+        self.machine_tempo_s = ps.TIMING_FALLBACK_TEMPO_MS / 1000.0
+        self.prev_human_char = "" 
         self.secret_keys, self.secret_intervals, self.secret_start = 0, [], None
         # Alternate-screen (full-screen app) tracking. The machine
         # may open nano and edit (Jeremiah, 2026-12-15); rescue is
@@ -316,8 +321,14 @@ class Machine:
                     "intervals_ms": self.secret_intervals})
                 self.secret_start = None
             if self.last_t is not None:
-                self.intervals.append((now - self.last_t) * 1000.0)
+                iv_ms = (now - self.last_t) * 1000.0
+                self.intervals.append(iv_ms)
+                # Timing learns from human rhythm only; secret-mode
+                # keys never reach here (handled above).
+                self.timing.feed(self.prev_human_char, iv_ms)
             self.last_t = now
+            if ch >= " ":
+                self.prev_human_char = ch
             if self.alt_screen:
                 # Editor content is not a command line. Count the
                 # human, don't build fake commands out of editing.
@@ -526,7 +537,9 @@ class Machine:
             return "cooldown"
         if self.human_chars < self.hold_until and now < self.hold_until_at:
             return "rejection_hold"
-        if now - self.last_input < self.pause_needed:
+        pause_needed = (self.timing_diag.get("timing_pause_s")
+                        or self.pause_needed)
+        if now - self.last_input < pause_needed:
             return "pause"
         if now - self.last_output < 0.3 \
                 and now - self.last_input < 4:
@@ -555,6 +568,8 @@ class Machine:
             "fetching": self.fetching.is_set()})
 
     def model_tick(self, now):
+        self.timing_diag = self.timing.predict(
+            max(0.0, now - self.human_input_at))
         self.rescue_tick(now)
         # Stale states clear themselves. A watcher blocked forever
         # by a state nobody can see is the failure mode; every
@@ -600,6 +615,10 @@ class Machine:
                 self._decision("discarded_human_typed", diag)
             elif text:
                 self.machine_queue = ps.split_units(text)
+                self.machine_tempo_s = (
+                    self.timing_diag.get("timing_tempo_ms")
+                    or ps.TIMING_FALLBACK_TEMPO_MS) / 1000.0
+                diag = {**diag, **self.timing_diag}
                 self.queue_since = now
                 self.machine_execute = execute
                 self.machine_newline_prob = nprob
@@ -615,7 +634,8 @@ class Machine:
                 # not refetch the same transcript in a hot loop.
                 self.watch_cooldown_until = now + (5 if "error" in diag else 2)
                 self._decision(
-                    "error" if "error" in diag else "gate_empty", diag)
+                    "error" if "error" in diag else "gate_empty",
+                    {**diag, **self.timing_diag})
         if self.machine_queue and now >= self.next_machine_at:
             # Human typing interrupts; the machine's own last_input
             # must not discard its next thought (editor editing
@@ -639,7 +659,7 @@ class Machine:
                     if not any(o == "machine" for _, o in self.line):
                         self.machine_line_at = now
                     self.line.append((ch, "machine"))
-                self.next_machine_at = now + 0.09
+                self.next_machine_at = now + self.machine_tempo_s
                 if not self.machine_queue:
                     if self.machine_execute:
                         # The newline confidence gate already
@@ -669,7 +689,8 @@ class Machine:
                     target=self._fetch_worker, args=(text,),
                     daemon=True).start()
                 self._decision("called",
-                               {"transcript_chars": len(text)})
+                               {"transcript_chars": len(text),
+                                **self.timing_diag})
         # Blocked for a full minute by a state, not by a human
         # actively typing: say so in the chain, once a minute.
         reason = self._blocked_reason(now)

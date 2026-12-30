@@ -129,3 +129,38 @@ assert ps.teacher_gate({"first_token_p": 0.96, "entropy": 0.21})[0] is True
 assert ps.teacher_gate({"first_token_p": 0.74, "entropy": 0.50})[0] is False
 assert ps.teacher_gate({"first_token_p": 0.80, "entropy": 1.01})[0] is False
 print("pot-shell NIM-primary / local-disabled tests OK")
+
+# --- timing rung: L0 prediction drives tempo + pause ----------
+# No evidence: honest fallback to old constants, diag says so.
+td = ps.TimingDriver(state_dir="/nonexistent-pot-state")
+d = td.predict(0)
+assert d["timing"] == "fallback_no_evidence", d
+assert d["timing_tempo_ms"] == 90.0 and d["timing_pause_s"] == 1.2, d
+assert d["timing_evidence"] == 0
+# Fast typist ~70ms: tempo drops below fallback, pause shortens.
+fast = ps.TimingDriver(state_dir="/nonexistent-pot-state")
+for i in range(300):
+    fast.feed("abcd"[i % 4], 70.0)
+d = fast.predict(0)
+assert d["timing"] == "l0" and d["timing_evidence"] >= 300, d
+assert d["timing_tempo_ms"] < 90.0, d
+assert d["timing_pause_s"] < 1.2, d
+# Slow typist ~350ms: tempo rises, pause lengthens (wait for him).
+slow = ps.TimingDriver(state_dir="/nonexistent-pot-state")
+for i in range(300):
+    slow.feed("abcd"[i % 4], 350.0)
+d = slow.predict(0)
+assert d["timing_tempo_ms"] > 150.0, d
+assert d["timing_pause_s"] > 1.2, d
+assert d["timing_tempo_ms"] <= 400.0
+# Silence decay: confidence falls, tempo drifts toward rest.
+d0, d60 = fast.predict(0), fast.predict(60)
+assert d60["timing_confidence"] < d0["timing_confidence"], (d0, d60)
+assert d60["timing_tempo_ms"] > d0["timing_tempo_ms"], (d0, d60)
+# Paste/coalesced intervals are not rhythm evidence.
+paste = ps.TimingDriver(state_dir="/nonexistent-pot-state")
+for i in range(100):
+    paste.feed("a", 0.0)
+assert paste.predict(0)["timing_evidence"] == 0
+print("pot-shell timing tests OK",
+      "fast", fast.predict(0), "slow", slow.predict(0))

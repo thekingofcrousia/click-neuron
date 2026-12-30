@@ -172,7 +172,7 @@ fi
 
 # ---- updated pot-web + pot-shell + front page + updater, rollback ----
 CHANGED_WEB=0 CHANGED_TERM=0 CHANGED_SESSION=0 CHANGED_LLAMA=0 CHANGED_NONE=0
-for f in pot-web.py pot-shell.py pot-session.py pot-attach.py mysterious.html pot-update.py; do
+for f in pot-web.py pot-shell.py pot-session.py pot-attach.py mysterious.html pot-update.py layers.py; do
   say "installing $f"
   curl -fsSL "$RAW_BASE/$f" -o "/tmp/$f.new"
   case "$f" in *.py) python3 -m py_compile "/tmp/$f.new" \
@@ -182,6 +182,7 @@ for f in pot-web.py pot-shell.py pot-session.py pot-attach.py mysterious.html po
     sudo install -m 644 -o root -g root "/tmp/$f.new" "$OPT/$f"
     case "$f" in
       pot-web.py|mysterious.html) CHANGED_WEB=1;;
+      layers.py) CHANGED_WEB=1; CHANGED_SESSION=1;;
       pot-shell.py|pot-session.py) CHANGED_SESSION=1;;
       pot-attach.py) CHANGED_TERM=1;;
     esac

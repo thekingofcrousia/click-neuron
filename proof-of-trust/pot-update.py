@@ -47,7 +47,7 @@ SYSTEMCTL = os.environ.get("POT_SYSTEMCTL", "systemctl")
 INSTALL_USER = os.environ.get("POT_INSTALL_USER", "jeremiah")
 FILES = ["install.sh", "pot-web.py", "pot-shell.py",
          "pot-session.py", "pot-attach.py",
-         "mysterious.html", "pot-update.py"]
+         "mysterious.html", "pot-update.py", "layers.py"]
 EXECUTABLE = {"pot-shell.py", "pot-session.py",
               "pot-attach.py", "pot-update.py"}
 # file -> service to restart when only that file changed.
@@ -57,7 +57,8 @@ EXECUTABLE = {"pot-shell.py", "pot-session.py",
 # mysterious.html: NO restart — pot-web reads it per request.
 RESTARTS = {"pot-web.py": "pot-web.service",
             "pot-shell.py": "pot-session.service",
-            "pot-session.py": "pot-session.service"}
+            "pot-session.py": "pot-session.service",
+            "layers.py": "pot-session.service"}
 MAX_ATTEMPTS = 3
 
 

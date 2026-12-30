@@ -725,7 +725,9 @@ def _record_conn(conn):
                             "execute": bool(data.get("execute")),
                             "newline_prob": data.get("newline_prob")
                             if isinstance(data.get("newline_prob"),
-                                          (int, float)) else None})
+                                          (int, float)) else None,
+                            "origin": str(data.get("origin",
+                                                   "machine"))[:10]})
                     elif kind == "watcher_state":
                         # Live state only, never chained: /chain-info
                         # shows why the watcher is or is not fetching.
@@ -779,7 +781,24 @@ def _record_conn(conn):
                             "transcript_chars": int(
                                 data.get("transcript_chars", 0))
                             if isinstance(data.get("transcript_chars"),
-                                          (int, float)) else 0})
+                                          (int, float)) else 0,
+                            **{k: (round(float(data[k]), 4)
+                                   if isinstance(data.get(k),
+                                                 (int, float))
+                                   else str(data.get(k))[:40]
+                                   if isinstance(data.get(k), str)
+                                   else None)
+                               for k in ("teacher", "teacher_p",
+                                         "teacher_entropy",
+                                         "teacher_margin", "teacher_tail",
+                                         "local_model", "timing",
+                                         "timing_predicted_ms",
+                                         "timing_confidence",
+                                         "timing_evidence",
+                                         "timing_verdict",
+                                         "timing_tempo_ms",
+                                         "timing_pause_s")
+                               if k in data}})
                     elif kind == "password_prompt":
                         # timing only, never content — hard line
                         log.append("guest", "password_prompt", {

@@ -656,6 +656,96 @@ def ask_teacher(transcript: str):
     return text, False, None, diag
 
 
+# -- timing rung (Jeremiah, 2026-12-30: "definitely we need to
+# add this rung on the ladder. It's what I'm actually bringing
+# to the table" — the project is a model that predicts TIMING,
+# not tokens; Ultra is the rented token voice, timing is his).
+# L0 real neurons (layers.py, 64 leaky recurrent) fed live per
+# human keystroke in pot-session, seeded from the recorder's
+# layers.json when readable. Prediction drives watcher tempo
+# and pause threshold, blended by confidence decayed in silence.
+# No evidence -> honest fallback to the old constants, diag
+# says so. Machine/teacher chars are never fed as human rhythm.
+TIMING_FALLBACK_TEMPO_MS = 90.0    # old constant, now fallback
+TIMING_FALLBACK_PAUSE_S = 1.2      # old constant, now fallback
+TIMING_TEMPO_MIN_MS = 30.0
+TIMING_TEMPO_MAX_MS = 400.0
+
+
+class TimingDriver:
+    def __init__(self, state_dir=None):
+        self.l0 = None
+        self.load_error = ""
+        try:
+            here = os.path.dirname(os.path.abspath(__file__))
+            for p in (here, "/opt/proof-of-trust"):
+                if p not in sys.path:
+                    sys.path.insert(0, p)
+            from layers import Layer0
+            self.l0 = Layer0()
+            # Seed from recorder-side state if readable (guest can
+            # read /var/lib/proof-of-trust; never writes it back —
+            # pot-web owns that file, this instance is session-live).
+            path = os.path.join(state_dir or STATE, "layers.json")
+            with open(path) as f:
+                d = json.load(f)
+            self.l0.net.load_state(d.get("l0", {}))
+            self.l0.evidence = int(d.get("l0_evidence", 0))
+            if self.l0.evidence >= self.l0.MIN_EVIDENCE:
+                # err_ema is not persisted; start mid-confidence
+                # and let live intervals re-earn or lose it.
+                self.l0.err_ema = 1.0
+                self.l0.confidence = 0.5
+        except Exception as e:
+            self.load_error = repr(e)[:120]
+            if self.l0 is None:
+                try:
+                    from layers import Layer0
+                    self.l0 = Layer0()
+                except Exception:
+                    self.l0 = None
+
+    def feed(self, prev_char, interval_ms):
+        if self.l0 is not None and prev_char:
+            self.l0.observe_key(prev_char, interval_ms)
+
+    def predict(self, silence_s=0.0):
+        """Tempo + pause for the watcher, with honest diag."""
+        if self.l0 is None:
+            return {"timing": "unavailable",
+                    "timing_tempo_ms": TIMING_FALLBACK_TEMPO_MS,
+                    "timing_pause_s": TIMING_FALLBACK_PAUSE_S,
+                    "timing_evidence": 0,
+                    "timing_error": self.load_error}
+        t = self.l0.timing(silence_s)
+        conf = t["confidence"] if t["verdict"] != "DON'T KNOW YET" else 0.0
+        pred = t["predicted_interval_ms"]
+        tempo_pred = max(TIMING_TEMPO_MIN_MS,
+                         min(TIMING_TEMPO_MAX_MS, pred))
+        tempo = conf * tempo_pred + (1 - conf) * TIMING_FALLBACK_TEMPO_MS
+        # Silence decays toward rest: the longer nobody has typed,
+        # the slower the machine types when it does speak.
+        rest = 1.0 - math.exp(-max(silence_s, 0.0) / 60.0)
+        tempo += (TIMING_TEMPO_MAX_MS - tempo) * rest * 0.5
+        tempo = max(TIMING_TEMPO_MIN_MS,
+                    min(TIMING_TEMPO_MAX_MS, tempo))
+        # Pause: fast rhythm -> a short silence is already a real
+        # pause, call sooner. Slow/thinking rhythm -> wait longer
+        # before chiming in. Bounded, blended by confidence.
+        pause_pred = max(0.6, min(3.0, 4.0 * pred / 1000.0))
+        pause = conf * pause_pred + (1 - conf) * TIMING_FALLBACK_PAUSE_S
+        return {
+            "timing": ("fallback_no_evidence" if conf == 0.0
+                       else "l0"),
+            "timing_predicted_ms": pred,
+            "timing_confidence": t["confidence"],
+            "timing_evidence": t["evidence"],
+            "timing_verdict": t["verdict"],
+            "timing_tempo_ms": round(tempo, 1),
+            "timing_pause_s": round(pause, 3),
+        }
+
+
 def ask_model(transcript: str):
     req = urllib.request.Request(
         "http://127.0.0.1:8080/completion", data=_ask_body(transcript),

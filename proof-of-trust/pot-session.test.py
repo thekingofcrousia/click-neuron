@@ -312,3 +312,40 @@ assert b"post-clear" in bytes(m6.scrollback)
 assert b"pre-clear" in bytes(m6.transcript)
 os.kill(m5.pid, 9); os.kill(m6.pid, 9)
 print("pot-session clear: replay truncates, transcript keeps history OK")
+
+# --- wrap regression (2026-12-30): PTY winsize must match the
+# browser xterm. Flooring cols at 160 made readline's space+CR
+# wrap land mid-display on a phone; lines overwrote themselves.
+m7 = mod.Machine()
+m7._set_winsize({"rows": 24, "cols": 40})
+import fcntl as _fcntl, struct as _struct, termios as _termios
+packed = _fcntl.ioctl(m7.master, _termios.TIOCGWINSZ, b"\0" * 8)
+assert _struct.unpack("HHHH", packed)[:2] == (24, 40), packed
+# resize marker updates winsize, never enters the stream
+m7.human_input(b"\x1b]pot-size;30;50\x07")
+packed = _fcntl.ioctl(m7.master, _termios.TIOCGWINSZ, b"\0" * 8)
+assert _struct.unpack("HHHH", packed)[:2] == (30, 50), packed
+assert b"pot-size" not in bytes(m7.scrollback)
+# long line typed char by char at 40 cols: readline wraps with
+# space+CR at the edge (xterm autowrap turns that into a new
+# row when widths match); bash sees the full line.
+m7._set_winsize({"rows": 24, "cols": 40})
+def pump7(seconds=0.4):
+    end = time.time() + seconds
+    while time.time() < end:
+        r, _, _ = _select.select([m7.master], [], [], 0.05)
+        if r:
+            try: data = os.read(m7.master, 65536)
+            except OSError: break
+            if data: m7._on_output(data)
+pump7(0.8)
+for ch in b"echo " + b"a" * 60 + b"\r":
+    m7.human_input(bytes([ch])); pump7(0.03)
+pump7(0.8)
+assert b"a" * 60 in bytes(m7.scrollback), bytes(m7.scrollback)[-400:]
+# readline horizontal-scroll off via init file
+init = pathlib.Path(mod.STATE_FILE).parent / "bash-init"
+assert "horizontal-scroll-mode off" in init.read_text()
+os.kill(m7.pid, 9)
+print("pot-session wrap: winsize matches xterm, resize forwarded, "
+      "long line intact OK")

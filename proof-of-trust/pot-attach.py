@@ -56,14 +56,21 @@ def connect_waiting(buffered):
         delay = min(delay * 1.6, 1.0)  # reattach fast; user waits
 
 
-def handshake(sock):
-    rows, cols = 24, 80
+def winsize():
     try:
         packed = fcntl.ioctl(0, termios.TIOCGWINSZ, b"\0" * 8)
         rows, cols = struct.unpack("HHHH", packed)[:2]
+        if rows and cols:
+            return rows, cols
     except Exception:
         pass
+    return 24, 80
+
+
+def handshake(sock):
+    rows, cols = winsize()
     sock.sendall((json.dumps({"rows": rows, "cols": cols}) + "\n").encode())
+    return rows, cols
 
 
 def main():
@@ -90,12 +97,22 @@ def main():
             if sock is None:
                 return 0
             try:
-                handshake(sock)
+                size = handshake(sock)
                 if buffered:
                     sock.sendall(buffered)
                     buffered = b""
                 while True:
-                    r, _, _ = select.select([0, sock], [], [])
+                    r, _, _ = select.select([0, sock], [], [], 0.5)
+                    # Browser resize: ttyd resizes our PTY;
+                    # forward so session PTY matches xterm.
+                    # Mismatched winsize = lines overwriting
+                    # themselves instead of wrapping.
+                    now_size = winsize()
+                    if now_size != size:
+                        size = now_size
+                        sock.sendall(
+                            f"\x1b]pot-size;{size[0]};{size[1]}\x07"
+                            .encode())
                     if sock in r:
                         data = sock.recv(65536)
                         if not data:

@@ -195,14 +195,41 @@ class Machine:
                 os.chdir(os.environ["HOME"])
             except OSError:
                 pass
+            # Readline: wrap long lines, never horizontal-scroll.
+            # INPUTRC is ignored under --norc, so pass an init
+            # file with the bind. Written beside the transcript.
+            init = STATE_FILE.parent / "bash-init"
+            try:
+                init.parent.mkdir(parents=True, exist_ok=True)
+                init.write_text(
+                    "bind 'set horizontal-scroll-mode off'\n"
+                    "PS1='guest@crousia:\\w\\$ '\n")
+            except OSError:
+                init = None
             try:
                 # +H: no history expansion. Input is input --
                 # "Hello bro!!!" must reach the machine as typed,
                 # not rewritten by bash into a previous command.
-                os.execv("/bin/bash", ["bash", "--noprofile", "--norc", "+H"])
+                argv = ["bash", "--noprofile", "+H"]
+                if init is not None:
+                    argv[1:1] = ["--init-file", str(init)]
+                else:
+                    argv.insert(1, "--norc")
+                os.execv("/bin/bash", argv)
             except OSError:
                 os._exit(127)  # never return into the daemon as a copy
         return pid, master
+
+    def _set_winsize(self, size):
+        # PTY winsize must MATCH the browser xterm. Flooring
+        # cols at 160 (2026-12-30) made readline think a line
+        # fit while the phone xterm wrapped at ~40; readline's
+        # space+CR wrap then landed mid-display and lines
+        # overwrote themselves. Actual cols, sane-clamped.
+        rows = min(500, max(5, int(size.get("rows", 24))))
+        cols = min(500, max(20, int(size.get("cols", 80))))
+        packed = struct.pack("HHHH", rows, cols, 0, 0)
+        fcntl.ioctl(self.master, termios.TIOCSWINSZ, packed)
 
     def _broadcast(self, data: bytes):
         # Client sockets are NONBLOCKING. sendall() on one raises
@@ -268,7 +295,20 @@ class Machine:
         rb"|\x1b\[20[01]~")                     # bracketed-paste markers
 
     # -- human input --------------------------------------------------
+    RESIZE = re.compile(rb"\x1b\]pot-size;(\d+);(\d+)\x07")
+
     def human_input(self, data: bytes):
+        # Browser resize forwarded by pot-attach as an OSC
+        # marker: update PTY winsize to match xterm, never
+        # type it into the stream.
+        def _resize(m):
+            try:
+                self._set_winsize({"rows": int(m.group(1)),
+                                   "cols": int(m.group(2))})
+            except Exception:
+                pass
+            return b""
+        data = self.RESIZE.sub(_resize, data)
         data = self.CHATTER.sub(b"", data)
         if not data:
             return
@@ -796,16 +836,7 @@ class Machine:
                         self.clients[src] = None
                         try:
                             size = json.loads(head or b"{}")
-                            # Floor cols: a phone-width winsize puts
-                            # bash readline in horizontal-scroll mode
-                            # (space+CR redraw), so long teacher
-                            # lines overwrite themselves on screen
-                            # (Jeremiah, 2026-12-30). Wide winsize
-                            # lets xterm wrap naturally instead.
-                            packed = struct.pack(
-                                "HHHH", max(24, int(size.get("rows", 24))),
-                                max(160, int(size.get("cols", 80))), 0, 0)
-                            fcntl.ioctl(self.master, termios.TIOCSWINSZ, packed)
+                            self._set_winsize(size)
                         except Exception:
                             pass
                         # Scrollback through the out-buffer: a
@@ -816,8 +847,14 @@ class Machine:
                         # checks and browsers must see a live
                         # daemon, not silence. Show-cursor is
                         # invisible on a real screen.
+                        # DECAWM autowrap ON around replay: a
+                        # full-screen app may have left it off in
+                        # the scrollback, and replaying that
+                        # turns wrapping off in every browser.
                         self.outbuf[src] = bytearray(
-                            self.scrollback or b"\x1b[?25h")
+                            b"\x1b[?7h" + (self.scrollback
+                                           or b"\x1b[?25h")
+                            + b"\x1b[?7h")
                         self._flush_clients()
                         if src not in self.clients:
                             continue

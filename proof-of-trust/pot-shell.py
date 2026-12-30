@@ -625,7 +625,9 @@ def ask_teacher(transcript: str):
     try:
         req = urllib.request.Request(
             TEACHER_URL, data=json.dumps({"stream": stream}).encode(),
-            headers={"Content-Type": "application/json"})
+            # Cloudflare edge 403s python-urllib UA (error 1010)
+            headers={"Content-Type": "application/json",
+                     "User-Agent": "crousia-pot/1.0"})
         with urllib.request.urlopen(req, timeout=25) as r:
             resp = json.load(r)
     except Exception as e:

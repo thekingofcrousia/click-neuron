@@ -122,7 +122,13 @@ fi
 # jq likewise (2026-12-30): Jeremiah reached for jq to read the
 # chain and got the python package instead; real jq, apt edition.
 # Apt-skip requires jq too, or it would never land on self-update.
-if [ "${POT_SELF_UPDATE:-}" = 1 ] && command -v curl git cmake python jq >/dev/null \
+# NB: `command -v a b c` exits 0 when only the first exists —
+# check each tool separately or apt-skip lies (jq, 2026-12-30).
+tools_present=1
+for t in curl git cmake python jq; do
+  command -v "$t" >/dev/null 2>&1 || tools_present=0
+done
+if [ "${POT_SELF_UPDATE:-}" = 1 ] && [ "$tools_present" = 1 ] \
    && python3 -m pip --version >/dev/null 2>&1; then
   say "build tools present; skipping apt (self-update)"
 else

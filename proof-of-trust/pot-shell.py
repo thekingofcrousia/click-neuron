@@ -597,10 +597,16 @@ TEACHER_COOLDOWN_S = 10  # primary voice now; worker cap 6/min
 # this model actually comes up with when left alone"): correct
 # completion World')" measured p=0.79, entropy=0.97 and was
 # rejected by the strict gate; looser gate admits it while
-# lecture cases (p<=0.44, entropy>=1.10) stay out.
+# lecture cases (p<=0.44, entropy>=1.10) stay out. Opened
+# further same day at Jeremiah's direction to p>0.50 (entropy
+# cap kept): borderline probes measured big lectures p<=0.49
+# (fresh prompt 0.48, who 0.49, what-is-this 0.46) still out,
+# while the ec lecture (p=0.74, entropy=0.92) is now admitted
+# by his choice — simulation is Ultra's groove, assistance is
+# its spread, and he wants to see what it does left alone.
 TEACHER_URL = os.environ.get(
     "POT_TEACHER_URL", "https://crousia-nim-teacher.crousia.workers.dev/")
-TEACHER_P_MIN = 0.75
+TEACHER_P_MIN = 0.50  # >= comparison; p>0.50 in effect
 TEACHER_ENTROPY_MAX = 1.0  # nats, tail charged as spread
 TEACHER_MIN_CONTEXT = 300   # longer context only
 

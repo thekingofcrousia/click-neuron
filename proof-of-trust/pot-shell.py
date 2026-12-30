@@ -642,7 +642,11 @@ def ask_teacher(transcript: str):
     accept, diag = teacher_gate(resp)
     if not accept:
         return "", False, None, diag
-    text = (resp.get("text") or "").strip("\n")
+    # Lone CR typed into the PTY returns cursor to line start and
+    # overwrites; teacher text is stream text, never carriage
+    # returns. CRLF -> LF, lone CR dropped.
+    text = (resp.get("text") or "").replace("\r\n", "\n") \
+        .replace("\r", "").strip("\n")
     # Ultra simulates output and often ends with a fresh prompt;
     # typing the prompt itself would execute it as a command.
     text = re.sub(r"\n?guest@crousia:[^\n]*\$\s*$", "", text).rstrip()

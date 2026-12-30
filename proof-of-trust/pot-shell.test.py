@@ -164,3 +164,17 @@ for i in range(100):
 assert paste.predict(0)["timing_evidence"] == 0
 print("pot-shell timing tests OK",
       "fast", fast.predict(0), "slow", slow.predict(0))
+
+# Teacher text: CR never reaches the PTY (overwrite bug 2026-12-30)
+import unittest.mock as _mock, json as _json
+class _Resp:
+    def read(self): return _json.dumps(
+        {"text": "hello"+chr(13)+"world"+chr(13)+chr(10)+"next", "first_token_p": 0.9,
+         "entropy": 0.2}).encode()
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+with _mock.patch.object(ps.urllib.request, "urlopen",
+                        return_value=_Resp()):
+    _t, _e, _n, _d = ps.ask_teacher("x" * 400)
+assert chr(13) not in _t and _t == "helloworld"+chr(10)+"next", repr(_t)
+print("pot-shell teacher CR-strip test OK")

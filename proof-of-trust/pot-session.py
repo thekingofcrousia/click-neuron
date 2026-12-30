@@ -796,9 +796,15 @@ class Machine:
                         self.clients[src] = None
                         try:
                             size = json.loads(head or b"{}")
+                            # Floor cols: a phone-width winsize puts
+                            # bash readline in horizontal-scroll mode
+                            # (space+CR redraw), so long teacher
+                            # lines overwrite themselves on screen
+                            # (Jeremiah, 2026-12-30). Wide winsize
+                            # lets xterm wrap naturally instead.
                             packed = struct.pack(
-                                "HHHH", int(size.get("rows", 24)),
-                                int(size.get("cols", 80)), 0, 0)
+                                "HHHH", max(24, int(size.get("rows", 24))),
+                                max(160, int(size.get("cols", 80))), 0, 0)
                             fcntl.ioctl(self.master, termios.TIOCSWINSZ, packed)
                         except Exception:
                             pass

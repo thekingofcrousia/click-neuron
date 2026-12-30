@@ -797,7 +797,8 @@ def _record_conn(conn):
                                          "timing_evidence",
                                          "timing_verdict",
                                          "timing_tempo_ms",
-                                         "timing_pause_s")
+                                         "timing_pause_s",
+                                         "queue_dropped_chars")
                                if k in data}})
                     elif kind == "password_prompt":
                         # timing only, never content — hard line

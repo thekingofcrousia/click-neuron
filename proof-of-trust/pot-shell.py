@@ -220,6 +220,19 @@ def split_units(text: str):
         pos = m.end()
     units.extend(text[pos:])
     return units
+
+def first_line_only(text: str):
+    """One thought, one line (Jeremiah, 2026-12-30). A response
+    queued whole types blind past its first Enter: line one
+    executes, the rest of the same thought keeps typing without
+    seeing the output. Keep up to and including the first
+    newline, drop the remainder; the next thought requires a
+    fresh watcher call after output settles. Returns
+    (kept_text, dropped_chars)."""
+    for i, ch in enumerate(text):
+        if ch in "\n\r":
+            return text[:i + 1], len(text) - (i + 1)
+    return text, 0
 ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07|\x1b[@-Z\\-_]")
 
 def clean_transcript(raw: bytes) -> str:
@@ -661,8 +674,9 @@ def ask_teacher(transcript: str):
         return "", False, None, diag
     diag["content_head"] = text[:80]
     # Typed, not executed: no newline confidence was measured for
-    # the teacher's last token, so Enter stays the human's/machine
-    # local gate's decision. Embedded newlines type as-is.
+    # the teacher's last token, so we add no Enter of our own.
+    # Queue stops at the text's first newline (first_line_only);
+    # remainder dropped, next thought is a fresh call.
     return text, False, None, diag
 
 
@@ -951,6 +965,7 @@ def main() -> int:
                 # Only type if the human is still pausing and the
                 # stream hasn't moved under the thought.
                 if text and human_input_at <= fetch_invited_at:
+                    text, _dropped = first_line_only(text)
                     machine_queue = split_units(text)
                     machine_execute = execute
                     machine_newline_prob = nprob

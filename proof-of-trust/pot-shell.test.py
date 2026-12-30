@@ -57,6 +57,13 @@ assert ps.key_bytes("<CTRL-X>")==b"\x18"
 assert ps.key_bytes("<ESC>")==b"\x1b"
 assert ps.key_bytes("^") is None and ps.key_bytes("^C") is None
 assert ps.split_units("a<CTRL-C>b^c")==["a","<CTRL-C>","b","^","c"]
+# one line per thought: queue stops at first newline, rest dropped
+assert ps.first_line_only("echo hi\nhello\nworld")==("echo hi\n",11)
+assert ps.first_line_only("echo hi")==("echo hi",0)
+assert ps.first_line_only("echo hi\n")==("echo hi\n",0)
+assert ps.first_line_only("\nsecond")==("\n",6)
+assert ps.first_line_only("a\rb")==("a\r",1)
+print("pot-shell first-line tests OK")
 # low-confidence key token is gated like anything else
 out,ex,_=ps.gate_tokens([T(" a",.9)]*5+[T("<CTRL-C>",.05)])
 assert out==" a"*5, out

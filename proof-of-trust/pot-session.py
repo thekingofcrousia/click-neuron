@@ -654,6 +654,15 @@ class Machine:
             if self.human_typed_at > self.fetch_invited_at:
                 self._decision("discarded_human_typed", diag)
             elif text:
+                # One line per thought: stop at first newline,
+                # drop the rest of the response. Typing past an
+                # Enter without seeing output is blind (Jeremiah,
+                # 2026-12-30). Next thought = fresh call.
+                text, dropped = ps.first_line_only(text)
+                if dropped:
+                    diag = {**diag,
+                            "queue_truncated_at_newline": True,
+                            "queue_dropped_chars": dropped}
                 self.machine_queue = ps.split_units(text)
                 self.machine_tempo_s = (
                     self.timing_diag.get("timing_tempo_ms")

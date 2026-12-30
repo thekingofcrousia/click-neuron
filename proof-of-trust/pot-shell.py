@@ -575,12 +575,20 @@ def ask_model_diag(transcript: str):
     diag["blocked"] = interactive_reason(text) or ""
     return text, execute, nprob, diag
 
-# -- NIM teacher (Jeremiah, 2026-12-30: "We're definitely using
-# NVIDIA NIM"; longer context, stricter entropy) -----------------
-# Local 1.2B base is the always-on floor. When its gate is silent
-# on a pause, occasionally ask Nemotron 3 Ultra 550B through the
-# Cloudflare Worker proxy (key lives only as a Worker secret —
-# guest can read this box, so no key ever lands here). With long
+# -- NIM voice (Jeremiah, 2026-12-30: "We're definitely using
+# NVIDIA NIM"; then corrected same day: the point is training a
+# model that predicts TIMING, not tokens — disable the smaller
+# local LFM as typist, Ultra is the token voice, timing layers
+# and chain keep learning) ---------------------------------------
+# LOCAL_MODEL_TYPING=False: watcher never fetches the local 1.2B
+# for typing. Llama service and /v1 endpoint stay up. Flip to
+# True to re-enable the local gate as typist (teacher then only
+# speaks when local gate is silent, as before).
+LOCAL_MODEL_TYPING = False
+TEACHER_COOLDOWN_S = 10  # primary voice now; worker cap 6/min
+# Ask Nemotron 3 Ultra 550B through the Cloudflare Worker proxy
+# (key lives only as a Worker secret — guest can read this box,
+# so no key ever lands here). With long
 # terminal context Ultra simulates terminal output; measured
 # 2026-12-30: confident simulation p>=0.96, entropy<=0.21 nats;
 # uncertain/lecture p<=0.44, entropy>=1.10. Strict gate between:

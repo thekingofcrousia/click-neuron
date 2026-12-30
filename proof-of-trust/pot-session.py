@@ -85,7 +85,7 @@ class Machine:
         self.hold_until = 0
         self.hold_until_at = 0.0
         self.watch_cooldown_until = 0.0
-        self.teacher_next_at = 0.0  # NIM teacher: at most 1/min
+        self.teacher_next_at = 0.0  # NIM voice cooldown (ps.TEACHER_COOLDOWN_S)
         self.last_watch_hash = None
         self.last_watch_at = 0.0
         self.alt_tail = b""       # split escape-sequence carry-over
@@ -477,16 +477,25 @@ class Machine:
     # -- the model, in the pause --------------------------------------
     def _fetch_worker(self, text):
         try:
-            result = ps.ask_model_diag(text)
-            slot_action("save")
-            # Local gate silent -> occasionally the NIM teacher
-            # (Ultra 550B via Worker proxy, strict p/entropy gate
-            # in pot-shell). Cooldown 60s; failure = silence.
+            if ps.LOCAL_MODEL_TYPING:
+                result = ps.ask_model_diag(text)
+                slot_action("save")
+            else:
+                # Local LFM disabled as typist (2026-12-30): timing
+                # is the project, Ultra is the token voice.
+                result = ("", False, None, {"local_model": "disabled"})
+            # NIM voice (Ultra 550B via Worker proxy, strict
+            # p/entropy gate in pot-shell). Primary voice when
+            # local typing is off; failure/503 = silence.
             if not result[0] and time.monotonic() >= self.teacher_next_at:
-                self.teacher_next_at = time.monotonic() + 60
+                self.teacher_next_at = (time.monotonic()
+                                        + ps.TEACHER_COOLDOWN_S)
                 t_text, t_exec, t_nprob, t_diag = ps.ask_teacher(text)
                 diag = {**result[3], **t_diag}
                 result = (t_text, t_exec, t_nprob, diag)
+            elif not result[0]:
+                result = ("", False, None,
+                          {**result[3], "teacher": "cooldown"})
             self.fetch_result["value"] = result
         except Exception as e:
             self.fetch_result["value"] = ("", False, None,

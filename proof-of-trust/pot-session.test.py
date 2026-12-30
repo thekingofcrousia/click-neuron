@@ -125,6 +125,7 @@ calls = []
 def fake_model(text):
     calls.append(text)
     return ("echo cycle", True, 0.9, {})
+mod.ps.LOCAL_MODEL_TYPING = True  # this test exercises local path
 mod.ps.ask_model_diag = fake_model
 mod.slot_action = lambda action: None
 m2 = mod.Machine()
@@ -194,6 +195,7 @@ def drive(machine, thoughts, done, timeout=25):
     machine.watch_cooldown_until = 0; machine.last_watch_hash = None
     machine.machine_queue = []
     seq = list(thoughts)
+    mod.ps.LOCAL_MODEL_TYPING = True
     mod.ps.ask_model_diag = lambda text: (
         seq.pop(0) + ({},) if seq else ("", False, None, {}))
     machine.model_enabled = True
@@ -257,6 +259,7 @@ def slow_four(text):
     calls4.append(text)
     time.sleep(0.8)
     return ("4", False, None, {"content_head": "4"})
+mod.ps.LOCAL_MODEL_TYPING = True
 mod.ps.ask_model_diag = slow_four
 def pump4(seconds, chatter=None):
     end = time.time() + seconds; last = 0

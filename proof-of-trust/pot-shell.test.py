@@ -115,3 +115,10 @@ long_rec='{"data": {"path": "/chain-info"}, "hash": "'+'a'*300+'", "seq": 9}\n'
 ctx=ps.model_context("guest@crousia:~$ cat chain.jsonl\n"+long_rec*40+"guest@crousia:~$ 2+2=")
 assert ctx.endswith("guest@crousia:~$ 2+2=") and len(ctx)<1200, (len(ctx), ctx)
 print("pot-shell long-line elision OK")
+
+# NIM voice is primary; local LFM typing disabled by default
+# (2026-12-30: timing is the project, not token training)
+assert ps.LOCAL_MODEL_TYPING is False
+assert ps.TEACHER_COOLDOWN_S == 10
+assert ps.TEACHER_P_MIN == 0.90 and ps.TEACHER_ENTROPY_MAX == 0.35
+print("pot-shell NIM-primary / local-disabled tests OK")

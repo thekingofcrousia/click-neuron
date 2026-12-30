@@ -79,6 +79,7 @@ this home is yours and it persists. the network is open.
 your chain is at /var/lib/proof-of-trust/chain.jsonl --
 everything typed here is remembered there, in the open, forever.
 that is the proof of trust: nothing hidden, nothing guarded.
+type `chain` to read the last records pretty (`chain 5`, `chain -f`).
 
 this machine's own source lives at
 https://github.com/thekingofcrousia/click-neuron
@@ -118,7 +119,10 @@ fi
 # `python3 -m pip install -u python` and `python` in its own stream;
 # give it the tools it asks for. Apt-skip must require pip present,
 # otherwise self-update would skip apt forever and pip never lands.
-if [ "${POT_SELF_UPDATE:-}" = 1 ] && command -v curl git cmake python >/dev/null \
+# jq likewise (2026-12-30): Jeremiah reached for jq to read the
+# chain and got the python package instead; real jq, apt edition.
+# Apt-skip requires jq too, or it would never land on self-update.
+if [ "${POT_SELF_UPDATE:-}" = 1 ] && command -v curl git cmake python jq >/dev/null \
    && python3 -m pip --version >/dev/null 2>&1; then
   say "build tools present; skipping apt (self-update)"
 else
@@ -126,8 +130,14 @@ else
   sudo apt-get update -qq
   sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
     curl ca-certificates git cmake build-essential libssl-dev \
-    python3-pip python-is-python3 >/dev/null
+    python3-pip python-is-python3 jq >/dev/null
 fi
+
+# ---- `chain` helper: read the chain without typing a loop ----
+say "installing chain helper"
+curl -fsSL "$RAW_BASE/chain-tool.sh" -o /tmp/chain-tool.sh.new
+bash -n /tmp/chain-tool.sh.new || die "downloaded chain-tool.sh does not parse"
+sudo install -m 755 -o root -g root /tmp/chain-tool.sh.new /usr/local/bin/chain
 
 # ---- ttyd (static aarch64; Debian 12 has no ttyd package) ----
 if [ ! -x /usr/local/bin/ttyd ]; then
@@ -492,6 +502,11 @@ if [ -f /var/lib/proof-of-trust/chain.jsonl ]; then
 fi
 sudo -u guest test -w /home/guest \
   || die "guest cannot write its own home — cage is back"
+# The tool it reached for actually works as guest:
+command -v jq >/dev/null || die "jq missing after apt"
+sudo -u guest /usr/local/bin/chain 1 >/dev/null \
+  || die "chain helper fails as guest"
+say "chain helper + jq verified as guest"
 # Sudo must fail fast, no password prompt trap:
 if timeout 5 sudo -u guest sudo -n true 2>/dev/null; then
   die "guest sudo succeeded — guest must not have sudo"

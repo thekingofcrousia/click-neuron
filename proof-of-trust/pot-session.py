@@ -85,6 +85,7 @@ class Machine:
         self.hold_until = 0
         self.hold_until_at = 0.0
         self.watch_cooldown_until = 0.0
+        self.teacher_next_at = 0.0  # NIM teacher: at most 1/min
         self.last_watch_hash = None
         self.last_watch_at = 0.0
         self.alt_tail = b""       # split escape-sequence carry-over
@@ -476,8 +477,17 @@ class Machine:
     # -- the model, in the pause --------------------------------------
     def _fetch_worker(self, text):
         try:
-            self.fetch_result["value"] = ps.ask_model_diag(text)
+            result = ps.ask_model_diag(text)
             slot_action("save")
+            # Local gate silent -> occasionally the NIM teacher
+            # (Ultra 550B via Worker proxy, strict p/entropy gate
+            # in pot-shell). Cooldown 60s; failure = silence.
+            if not result[0] and time.monotonic() >= self.teacher_next_at:
+                self.teacher_next_at = time.monotonic() + 60
+                t_text, t_exec, t_nprob, t_diag = ps.ask_teacher(text)
+                diag = {**result[3], **t_diag}
+                result = (t_text, t_exec, t_nprob, diag)
+            self.fetch_result["value"] = result
         except Exception as e:
             self.fetch_result["value"] = ("", False, None,
                                           {"error": repr(e)[:200]})
@@ -587,7 +597,9 @@ class Machine:
                 self.next_machine_at = now
                 self.log.append("guest", "machine_typed", {
                     "text": text[:200], "execute": execute,
-                    "newline_prob": nprob})
+                    "newline_prob": nprob,
+                    "origin": ("teacher" if diag.get("teacher") == "accept"
+                               else "machine")})
                 self._decision("typed", diag)
             else:
                 # Silence must explain itself in the chain, and must

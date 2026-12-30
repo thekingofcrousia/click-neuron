@@ -575,6 +575,71 @@ def ask_model_diag(transcript: str):
     diag["blocked"] = interactive_reason(text) or ""
     return text, execute, nprob, diag
 
+# -- NIM teacher (Jeremiah, 2026-12-30: "We're definitely using
+# NVIDIA NIM"; longer context, stricter entropy) -----------------
+# Local 1.2B base is the always-on floor. When its gate is silent
+# on a pause, occasionally ask Nemotron 3 Ultra 550B through the
+# Cloudflare Worker proxy (key lives only as a Worker secret —
+# guest can read this box, so no key ever lands here). With long
+# terminal context Ultra simulates terminal output; measured
+# 2026-12-30: confident simulation p>=0.96, entropy<=0.21 nats;
+# uncertain/lecture p<=0.44, entropy>=1.10. Strict gate between:
+TEACHER_URL = os.environ.get(
+    "POT_TEACHER_URL", "https://crousia-nim-teacher.crousia.workers.dev/")
+TEACHER_P_MIN = 0.90
+TEACHER_ENTROPY_MAX = 0.35  # nats, tail charged as spread
+TEACHER_MIN_CONTEXT = 300   # longer context only
+
+
+def teacher_gate(resp):
+    """Worker response -> (accept, diag). Pure, unit-tested."""
+    if not isinstance(resp, dict):
+        return False, {"teacher": "bad_response"}
+    p, ent = resp.get("first_token_p"), resp.get("entropy")
+    diag = {"teacher_p": round(p, 4) if isinstance(p, (int, float)) else None,
+            "teacher_entropy": round(ent, 4) if isinstance(ent, (int, float)) else None,
+            "teacher_margin": resp.get("margin"),
+            "teacher_tail": resp.get("tail")}
+    if not isinstance(p, (int, float)) or not isinstance(ent, (int, float)):
+        diag["teacher"] = "no_distribution"
+        return False, diag
+    accept = p >= TEACHER_P_MIN and ent <= TEACHER_ENTROPY_MAX
+    diag["teacher"] = "accept" if accept else "reject"
+    return accept, diag
+
+
+def ask_teacher(transcript: str):
+    """Ask the Worker; return (text, execute, nprob, diag).
+    Any failure is silence with a reason, never an exception."""
+    stream = transcript[-4000:]
+    if len(stream) < TEACHER_MIN_CONTEXT:
+        return "", False, None, {"teacher": "context_short"}
+    try:
+        req = urllib.request.Request(
+            TEACHER_URL, data=json.dumps({"stream": stream}).encode(),
+            headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=25) as r:
+            resp = json.load(r)
+    except Exception as e:
+        return "", False, None, {"teacher": "unavailable",
+                                 "teacher_error": repr(e)[:120]}
+    accept, diag = teacher_gate(resp)
+    if not accept:
+        return "", False, None, diag
+    text = (resp.get("text") or "").strip("\n")
+    # Ultra simulates output and often ends with a fresh prompt;
+    # typing the prompt itself would execute it as a command.
+    text = re.sub(r"\n?guest@crousia:[^\n]*\$\s*$", "", text).rstrip()
+    if not text:
+        diag["teacher"] = "empty_after_prompt_strip"
+        return "", False, None, diag
+    diag["content_head"] = text[:80]
+    # Typed, not executed: no newline confidence was measured for
+    # the teacher's last token, so Enter stays the human's/machine
+    # local gate's decision. Embedded newlines type as-is.
+    return text, False, None, diag
+
+
 def ask_model(transcript: str):
     req = urllib.request.Request(
         "http://127.0.0.1:8080/completion", data=_ask_body(transcript),

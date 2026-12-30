@@ -120,5 +120,12 @@ print("pot-shell long-line elision OK")
 # (2026-12-30: timing is the project, not token training)
 assert ps.LOCAL_MODEL_TYPING is False
 assert ps.TEACHER_COOLDOWN_S == 10
-assert ps.TEACHER_P_MIN == 0.90 and ps.TEACHER_ENTROPY_MAX == 0.35
+assert ps.TEACHER_P_MIN == 0.75 and ps.TEACHER_ENTROPY_MAX == 1.0
+# looser gate calibration (2026-12-30): correct World')" admitted,
+# lecture still rejected, confident simulation still admitted
+assert ps.teacher_gate({"first_token_p": 0.79, "entropy": 0.97})[0] is True
+assert ps.teacher_gate({"first_token_p": 0.44, "entropy": 1.10})[0] is False
+assert ps.teacher_gate({"first_token_p": 0.96, "entropy": 0.21})[0] is True
+assert ps.teacher_gate({"first_token_p": 0.74, "entropy": 0.50})[0] is False
+assert ps.teacher_gate({"first_token_p": 0.80, "entropy": 1.01})[0] is False
 print("pot-shell NIM-primary / local-disabled tests OK")

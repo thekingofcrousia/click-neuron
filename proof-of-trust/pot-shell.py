@@ -591,11 +591,17 @@ TEACHER_COOLDOWN_S = 10  # primary voice now; worker cap 6/min
 # so no key ever lands here). With long
 # terminal context Ultra simulates terminal output; measured
 # 2026-12-30: confident simulation p>=0.96, entropy<=0.21 nats;
-# uncertain/lecture p<=0.44, entropy>=1.10. Strict gate between:
+# uncertain/lecture p<=0.44, entropy>=1.10. Gate started strict
+# (p>=0.90, entropy<=0.35), loosened same day at Jeremiah's
+# direction ("let it be a little looser... I'd like to see what
+# this model actually comes up with when left alone"): correct
+# completion World')" measured p=0.79, entropy=0.97 and was
+# rejected by the strict gate; looser gate admits it while
+# lecture cases (p<=0.44, entropy>=1.10) stay out.
 TEACHER_URL = os.environ.get(
     "POT_TEACHER_URL", "https://crousia-nim-teacher.crousia.workers.dev/")
-TEACHER_P_MIN = 0.90
-TEACHER_ENTROPY_MAX = 0.35  # nats, tail charged as spread
+TEACHER_P_MIN = 0.75
+TEACHER_ENTROPY_MAX = 1.0  # nats, tail charged as spread
 TEACHER_MIN_CONTEXT = 300   # longer context only
 
 

@@ -55,7 +55,7 @@ export default {
           body: JSON.stringify({
             model: MODEL,
             messages: [
-              { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown." },
+              { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown. Please end all output with a new line to execute commands." },
               { role: "user", content: stream },
             ],
             temperature: 0, max_tokens: 4000,

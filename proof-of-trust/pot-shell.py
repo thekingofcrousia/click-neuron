@@ -678,11 +678,12 @@ def ask_teacher(transcript: str):
         diag["teacher"] = "empty_after_prompt_strip"
         return "", False, None, diag
     diag["content_head"] = text[:80]
-    # Typed, not executed: no newline confidence was measured for
-    # the teacher's last token, so we add no Enter of our own.
-    # Queue stops at the text's first newline (first_line_only);
-    # remainder dropped, next thought is a fresh call.
-    return text, False, None, diag
+    # Executed (Jeremiah, 2026-12-31): polling only happens at a
+    # fresh prompt and the whole thought types whole, so the
+    # final newline executes it. No typed-but-unexecuted lines.
+    if not text.endswith("\n"):
+        text += "\n"
+    return text, True, None, diag
 
 
 # -- timing rung (Jeremiah, 2026-12-30: "definitely we need to

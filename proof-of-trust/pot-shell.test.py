@@ -186,5 +186,5 @@ class _Resp:
 with _mock.patch.object(ps.urllib.request, "urlopen",
                         return_value=_Resp()):
     _t, _e, _n, _d = ps.ask_teacher("x" * 400)
-assert chr(13) not in _t and _t == "helloworld"+chr(10)+"next", repr(_t)
+assert chr(13) not in _t and _t == "helloworld"+chr(10)+"next"+chr(10), repr(_t)
 print("pot-shell teacher CR-strip test OK")

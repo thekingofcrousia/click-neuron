@@ -1,8 +1,9 @@
 // crousia NIM teacher proxy. Holds NVIDIA_API_KEY as a Worker
 // secret (set by Jeremiah in the Cloudflare dashboard; never in
 // code, repo, chain, or guest box). Box POSTs {stream}; worker
-// asks Nemotron 3 Ultra 550B (thinking disabled) and returns the
-// text plus first-token distribution metrics. The box applies
+// asks Nemotron 3 Ultra 550B (thinking enabled, terminal system
+// prompt — Jeremiah's call 2026-12-31 after the lecture loop) and
+// returns the text plus first-token distribution metrics. The box applies
 // the strict gate (p>=0.90, entropy<=0.35 nats) — worker only
 // measures. No shared secret with the box: guest can read box
 // files, so any box-side secret would be guest-readable. Quota
@@ -48,10 +49,13 @@ export default {
         },
         body: JSON.stringify({
           model: MODEL,
-          messages: [{ role: "user", content: stream }],
-          temperature: 0, max_tokens: 60,
+          messages: [
+            { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown." },
+            { role: "user", content: stream },
+          ],
+          temperature: 0, max_tokens: 600,
           logprobs: true, top_logprobs: 10,
-          chat_template_kwargs: { enable_thinking: false },
+          chat_template_kwargs: { enable_thinking: true },
         }),
       });
     } catch (e) {

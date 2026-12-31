@@ -32,7 +32,10 @@ export default {
     }
     let body;
     try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
-    const stream = typeof body.stream === "string" ? body.stream.slice(-4000) : "";
+    // Full window: 2.9M chars ~ 967k tokens (measured), inside
+    // Ultra's 1M context. NIM free tier bills no tokens; the
+    // rate cap above is the protection, unchanged.
+    const stream = typeof body.stream === "string" ? body.stream.slice(-2900000) : "";
     if (stream.length < 100) return json({ error: "stream too short" }, 400);
     lastCall = now; callTimes.push(now);
     let upstream;

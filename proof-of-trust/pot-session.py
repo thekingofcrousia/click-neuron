@@ -55,6 +55,13 @@ SOCK_PATH = os.environ.get(
 STATE_FILE = Path(os.environ.get(
     "POT_SESSION_STATE", "/var/lib/proof-of-trust-guest/transcript.bin"))
 SCROLLBACK_CAP = 256 * 1024
+# Jeremiah, 2026-12-30: use the full ability of the model, no
+# arbitrary decrease of something free. Ultra holds 1M tokens;
+# terminal text runs ~3 chars/token (measured), so 2.9M chars
+# fills the window with headroom. Transcript (the model's
+# memory) keeps that much; scrollback (browser replay) stays
+# small. Full-window call measured 48s, no token billing.
+TRANSCRIPT_CAP = 2_900_000
 LLAMA = "http://127.0.0.1:8080"
 
 
@@ -148,7 +155,7 @@ class Machine:
     # -- persistence -------------------------------------------------
     def _load_transcript(self):
         try:
-            data = STATE_FILE.read_bytes()[-SCROLLBACK_CAP:]
+            data = STATE_FILE.read_bytes()[-TRANSCRIPT_CAP:]
         except OSError:
             data = b""
         if not data:
@@ -164,7 +171,8 @@ class Machine:
             data = ps.sanitize_restored(data)
             # Transcript keeps the full record; screen replay
             # starts after the last clear.
-            self.scrollback.extend(ps.after_last_clear(data))
+            self.scrollback.extend(
+                ps.after_last_clear(data)[-SCROLLBACK_CAP:])
             self.transcript.extend(data)
 
     def _persist(self, data: bytes):
@@ -172,11 +180,11 @@ class Machine:
             STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
             with open(STATE_FILE, "ab") as f:
                 f.write(data)
-            if STATE_FILE.stat().st_size > 2 * SCROLLBACK_CAP:
+            if STATE_FILE.stat().st_size > 2 * TRANSCRIPT_CAP:
                 # Rollover keeps the transcript tail (full record
                 # is the chain); replay re-derives after-clear.
                 STATE_FILE.write_bytes(
-                    STATE_FILE.read_bytes()[-SCROLLBACK_CAP:])
+                    STATE_FILE.read_bytes()[-TRANSCRIPT_CAP:])
         except OSError:
             pass  # screen still lives in memory; chain notes the gap
 
@@ -468,7 +476,7 @@ class Machine:
             self.scrollback = bytearray(replay)
         del self.scrollback[:-SCROLLBACK_CAP]
         self.transcript.extend(data)
-        del self.transcript[:-16384]
+        del self.transcript[:-TRANSCRIPT_CAP]
         self._persist(data)
         self.last_output = now
         self._broadcast(data)

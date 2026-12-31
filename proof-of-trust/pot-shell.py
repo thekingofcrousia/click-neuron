@@ -644,7 +644,10 @@ def teacher_gate(resp):
 def ask_teacher(transcript: str):
     """Ask the Worker; return (text, execute, nprob, diag).
     Any failure is silence with a reason, never an exception."""
-    stream = transcript[-4000:]
+    # Full window (Jeremiah, 2026-12-30): 2.9M chars ~ 967k
+    # tokens measured, inside Ultra's 1M. No token billing on
+    # NIM free tier; rate cap is requests, unchanged.
+    stream = transcript[-2_900_000:]
     if len(stream) < TEACHER_MIN_CONTEXT:
         return "", False, None, {"teacher": "context_short"}
     try:
@@ -653,12 +656,14 @@ def ask_teacher(transcript: str):
             # Cloudflare edge 403s python-urllib UA (error 1010)
             headers={"Content-Type": "application/json",
                      "User-Agent": "crousia-pot/1.0"})
-        with urllib.request.urlopen(req, timeout=25) as r:
+        # Full-window call measured 48s; allow 180.
+        with urllib.request.urlopen(req, timeout=180) as r:
             resp = json.load(r)
     except Exception as e:
         return "", False, None, {"teacher": "unavailable",
                                  "teacher_error": repr(e)[:120]}
     accept, diag = teacher_gate(resp)
+    diag["teacher_context_chars"] = len(stream)
     if not accept:
         return "", False, None, diag
     # Lone CR typed into the PTY returns cursor to line start and

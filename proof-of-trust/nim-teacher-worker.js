@@ -53,7 +53,7 @@ export default {
             { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown." },
             { role: "user", content: stream },
           ],
-          temperature: 0, max_tokens: 600,
+          temperature: 0, max_tokens: 4000,
           logprobs: true, top_logprobs: 10,
           chat_template_kwargs: { enable_thinking: true },
         }),

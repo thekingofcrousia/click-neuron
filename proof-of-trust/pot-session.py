@@ -659,7 +659,7 @@ class Machine:
             self.password_prompt_at = 0.0
             self._decision("password_prompt_stale_cleared")
         if self.machine_queue and self.queue_since \
-                and now - self.queue_since > 60:
+                and now - self.queue_since > 600:
             self.machine_queue = []
             self.machine_execute = False
             self._decision("queue_stale_cleared")

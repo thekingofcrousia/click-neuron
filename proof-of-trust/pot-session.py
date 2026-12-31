@@ -211,6 +211,12 @@ class Machine:
                 init.parent.mkdir(parents=True, exist_ok=True)
                 init.write_text(
                     "bind 'set horizontal-scroll-mode off'\n"
+                    # No bracketed paste: ESC[?2004h/l around every
+                    # prompt is invisible to humans but plain text
+                    # in the raw stream the model reads, and it
+                    # learned to type "2004h" (2026-12-31). What
+                    # it sees should match what humans see.
+                    "bind 'set enable-bracketed-paste off'\n"
                     "PS1='guest@crousia:\\w\\$ '\n")
             except OSError:
                 init = None

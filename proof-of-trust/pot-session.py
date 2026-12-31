@@ -597,6 +597,30 @@ class Machine:
             return "machine_line"
         if len(self.transcript) <= 20:
             return "transcript_short"
+        # Poll only at a fresh shell prompt (Jeremiah, 2026-12-31):
+        # the model is asked only when the system outputs exactly
+        # the guest prompt. Mid-heredoc, mid-command, mid-output —
+        # no poll, so a multi-line thought (heredoc included) is
+        # typed whole and newlines never interrupt the stream.
+        tail = bytes(self.transcript[-200:])
+        tail = re.sub(rb"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07",
+                      b"", tail)
+        # Render erasures: Ctrl-U/Ctrl-W leave backspaces + ESC[K
+        # after the erased text; without this the tail never
+        # reads as a fresh prompt again until Enter.
+        rendered = bytearray()
+        for byte in tail:
+            if byte == 0x08:  # backspace
+                if rendered and rendered[-1] not in (0x0a, 0x0d):
+                    rendered.pop()
+            elif byte == 0x0d:  # CR returns to line start
+                while rendered and rendered[-1] != 0x0a:
+                    rendered.pop()
+            else:
+                rendered.append(byte)
+        if not re.search(rb"guest@crousia:[^\r\n]*[$#] ?\r?$",
+                         bytes(rendered)):
+            return "not_at_prompt"
         return ""
 
     def _watcher_state(self, now):
@@ -662,15 +686,12 @@ class Machine:
             if self.human_typed_at > self.fetch_invited_at:
                 self._decision("discarded_human_typed", diag)
             elif text:
-                # One line per thought: stop at first newline,
-                # drop the rest of the response. Typing past an
-                # Enter without seeing output is blind (Jeremiah,
-                # 2026-12-30). Next thought = fresh call.
-                text, dropped = ps.first_line_only(text)
-                if dropped:
-                    diag = {**diag,
-                            "queue_truncated_at_newline": True,
-                            "queue_dropped_chars": dropped}
+                # Whole thought, typed whole (Jeremiah, 2026-12-31,
+                # superseding one-line-per-thought): polling only
+                # happens at a fresh prompt, so a heredoc or
+                # multi-line command is one thought and its
+                # newlines are part of it, never an interruption.
+                pass
                 self.machine_queue = ps.split_units(text)
                 self.machine_tempo_s = (
                     self.timing_diag.get("timing_tempo_ms")

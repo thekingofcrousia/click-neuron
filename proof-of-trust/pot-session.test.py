@@ -130,7 +130,7 @@ mod.ps.ask_model_diag = fake_model
 mod.slot_action = lambda action: None
 m2 = mod.Machine()
 m2.model_enabled = True
-m2.transcript = bytearray(b"guest@crousia:~$ ")
+m2.transcript = bytearray(b"guest@crousia:~$ ls\nREADME.txt\nguest@crousia:~$ ")
 m2.last_input = m2.human_input_at = time.monotonic() - 10
 m2.last_output = time.monotonic() - 10
 end = time.time() + 6
@@ -149,55 +149,25 @@ assert bytes(m2.scrollback).count(b"cycle") >= 2, bytes(m2.scrollback)
 os.kill(m2.pid, 9)
 print(f"pot-session continuous-cycle test OK ({len(calls)} thoughts, no human)")
 
-# --- end to end, scripted model: open nano, edit, save; Ctrl-C.
-# Fake nano (no nano on this box): alt screen, raw keys, Ctrl-X ->
-# "Save modified buffer?" -> y -> filename prompt -> Enter saves.
-bindir = pathlib.Path(tmp) / "bin"; bindir.mkdir(exist_ok=True)
-nano = bindir / "nano"
-nano.write_text(
-    "#!/usr/bin/env python3\n"
-    "import sys, termios, tty\n"
-    "fn = sys.argv[1] if len(sys.argv) > 1 else 'untitled'\n"
-    "old = termios.tcgetattr(0); tty.setraw(0)\n"
-    "out = sys.stdout\n"
-    "out.write(chr(27) + '[?1049hGNU nano 7.2  ' + fn + '\\r\\n')\n"
-    "out.flush()\n"
-    "buf = ''\n"
-    "while True:\n"
-    "    ch = sys.stdin.buffer.read(1)\n"
-    "    if not ch:\n"
-    "        break\n"
-    "    if ch == b'\\x18':\n"
-    "        out.write('\\r\\nSave modified buffer? '); out.flush()\n"
-    "        ans = sys.stdin.buffer.read(1)\n"
-    "        out.write(ans.decode('utf-8', 'replace')); out.flush()\n"
-    "        if ans in b'yY':\n"
-    "            out.write('\\r\\nFile Name to Write: ' + fn + ' ')\n"
-    "            out.flush()\n"
-    "            while sys.stdin.buffer.read(1) not in b'\\r\\n':\n"
-    "                pass\n"
-    "            open(fn, 'w').write(buf)\n"
-    "        break\n"
-    "    if ch in b'\\r\\n':\n"
-    "        buf += '\\n'; out.write('\\r\\n')\n"
-    "    elif ch >= b' ':\n"
-    "        buf += ch.decode(); out.write(ch.decode())\n"
-    "    out.flush()\n"
-    "termios.tcsetattr(0, termios.TCSADRAIN, old)\n"
-    "out.write(chr(27) + '[?1049l'); out.flush()\n")
-nano.chmod(0o755)
-os.environ["PATH"] = f"{bindir}:{os.environ['PATH']}"
+# --- end to end, scripted model (Jeremiah, 2026-12-31): the
+# watcher polls ONLY at a fresh guest prompt, and a whole
+# multi-line thought is typed whole — heredoc newlines never
+# interrupt the stream, and there is no mid-heredoc/mid-editor/
+# mid-command poll to restart the thought from the top.
 os.environ["HOME"] = tmp
-
+drive_calls = []
 def drive(machine, thoughts, done, timeout=25):
     time.sleep(0.3)  # let any leftover fetch thread land first
     machine.fetch_result.clear(); machine.fetching.clear()
     machine.watch_cooldown_until = 0; machine.last_watch_hash = None
     machine.machine_queue = []
     seq = list(thoughts)
+    drive_calls.clear()
+    def scripted(text):
+        drive_calls.append(text)
+        return seq.pop(0) + ({},) if seq else ("", False, None, {})
     mod.ps.LOCAL_MODEL_TYPING = True
-    mod.ps.ask_model_diag = lambda text: (
-        seq.pop(0) + ({},) if seq else ("", False, None, {}))
+    mod.ps.ask_model_diag = scripted
     machine.model_enabled = True
     machine.pause_needed = 0.2
     machine.rescue_stuck = 30
@@ -219,26 +189,45 @@ def drive(machine, thoughts, done, timeout=25):
                     machine.hold_until, machine.human_chars,
                     bytes(machine.scrollback)[-2000:])
 
+# heredoc whole thought: ONE poll at the prompt returns the
+# entire multi-line command; it is queued and typed whole, so
+# the file gets exactly the heredoc body, once, in order.
 m3 = mod.Machine()
 notes = pathlib.Path(tmp) / "notes.txt"
-drive(m3, [("nano notes.txt", True, 0.95),
-           ("potatoes are awesome", False, None),
-           ("<CTRL-X>", False, None),
-           ("y", False, None),
-           ("<ENTER>", False, None)],
-      lambda: notes.exists() and not m3.alt_screen)
-assert notes.read_text() == "potatoes are awesome", notes.read_text()
-print("pot-session e2e: scripted model opened nano, edited, "
-      "Ctrl-X saved file OK")
+drive(m3, [("cat > notes.txt << 'EOF'\n"
+            "potatoes are awesome\n"
+            "second line, typed once\n"
+            "EOF\n"
+            "cat notes.txt", True, 0.95)],
+      lambda: notes.exists()
+      and notes.read_text() == "potatoes are awesome\n"
+                               "second line, typed once\n"
+      and bytes(m3.scrollback).count(b"second line, typed once") >= 2)
+assert len(drive_calls) == 1, \
+    f"heredoc thought polled {len(drive_calls)} times, want 1"
+print("pot-session e2e: heredoc whole thought typed whole, "
+      "file exact, one poll OK")
 
+# no poll mid-command: model starts sleep at the prompt, then
+# must stay silent (not_at_prompt) until a fresh prompt returns.
+# Human Ctrl-C ends the sleep; only then does it poll again.
 drive(m3, [("sleep 30", True, 0.95),
-           ("<CTRL-C>", False, None),
            ("echo alive-after-ctrl-c", True, 0.95)],
-      lambda: b"alive-after-ctrl-c" in bytes(m3.scrollback)
-      and bytes(m3.scrollback).count(b"alive-after-ctrl-c") >= 2)
-print("pot-session e2e: scripted model Ctrl-C'd its own sleep OK")
+      lambda: b"sleep 30" in bytes(m3.scrollback), timeout=10)
+time.sleep(2.0)
+assert len(drive_calls) == 1, \
+    f"polled mid-sleep: {len(drive_calls)} calls"
+assert m3._blocked_reason(time.monotonic()) == "not_at_prompt", \
+    m3._blocked_reason(time.monotonic())
+m3.human_input(b"\x03")  # human Ctrl-C; prompt returns
+drive(m3, [("echo alive-after-ctrl-c", True, 0.95)],
+      lambda: bytes(m3.scrollback).count(b"alive-after-ctrl-c") >= 2)
+print("pot-session e2e: no poll mid-command (not_at_prompt), "
+      "polls again at fresh prompt OK")
 
-# --- sudo password prompt trap: daemon Ctrl-Cs it, no human needed
+# --- sudo password prompt trap: daemon Ctrl-Cs it, no human
+# needed. Rescue is not polling, so it still fires mid-command;
+# the next thought is polled only once the prompt is back.
 m3.password_rescue = 0.5
 drive(m3, [("printf '[sudo] password for guest: '; sleep 30",
             True, 0.95),
@@ -247,20 +236,21 @@ drive(m3, [("printf '[sudo] password for guest: '; sleep 30",
 os.kill(m3.pid, 9)
 print("pot-session e2e: sudo password prompt rescued by Ctrl-C OK")
 
-# --- 2+2= regression (2026-12-15): human types, pauses, mouse
-# chatter rains down, slow fetch. Machine must still type the 4.
-# Mouse/kitty/OSC terminal reports once reset the pause forever
-# and the watcher fetched zero times.
+# --- prompt-only polling vs terminal chatter (supersedes the
+# 2026-12-15 2+2= completion): human typing "2+2=" is not a
+# fresh prompt, so the watcher must not fetch at all, however
+# much mouse/kitty/OSC chatter rains down. At a fresh prompt,
+# the same chatter must not block the poll either.
 m4 = mod.Machine()
 m4.model_enabled = True
 m4.pause_needed = 0.3
 calls4 = []
-def slow_four(text):
+def slow_echo(text):
     calls4.append(text)
     time.sleep(0.8)
-    return ("4", False, None, {"content_head": "4"})
+    return ("echo four", True, 0.95, {"content_head": "echo four"})
 mod.ps.LOCAL_MODEL_TYPING = True
-mod.ps.ask_model_diag = slow_four
+mod.ps.ask_model_diag = slow_echo
 def pump4(seconds, chatter=None):
     end = time.time() + seconds; last = 0
     while time.time() < end:
@@ -275,10 +265,16 @@ def pump4(seconds, chatter=None):
 pump4(0.8)
 for ch in b"2+2=":
     m4.human_input(bytes([ch])); pump4(0.1, b"\x1b[<35;40;12M")
+pump4(3.0, b"\x1b[<35;40;12M\x1b[?0u\x1b]11;rgb:0/0/0\x07\x1b[I")
+assert not calls4, f"polled mid-line at 2+2=: {calls4}"
+assert m4._blocked_reason(time.monotonic()) == "not_at_prompt"
+m4.human_input(b"\x15")  # Ctrl-U clears the line, fresh prompt
 pump4(5.0, b"\x1b[<35;40;12M\x1b[?0u\x1b]11;rgb:0/0/0\x07\x1b[I")
-assert calls4, "watcher never fetched under terminal chatter"
-assert b"2+2=4" in bytes(m4.scrollback), bytes(m4.scrollback)[-500:]
-print("pot-session 2+2= under mouse chatter: machine typed 4 OK")
+assert calls4, "watcher never fetched at fresh prompt under chatter"
+assert bytes(m4.scrollback).count(b"four") >= 2, \
+    bytes(m4.scrollback)[-500:]
+print("pot-session prompt-only poll: silent at 2+2=, fetches at "
+      "fresh prompt under mouse chatter OK")
 # stale states clear themselves instead of blocking forever
 m4.password_prompt_at = time.monotonic() - 60
 m4.fetching.set(); m4.fetch_result.clear()

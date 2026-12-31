@@ -1,7 +1,7 @@
 // crousia NIM teacher proxy. Holds NVIDIA_API_KEY as a Worker
 // secret (set by Jeremiah in the Cloudflare dashboard; never in
 // code, repo, chain, or guest box). Box POSTs {stream}; worker
-// asks Nemotron 3 Ultra 550B (thinking disabled, terminal system
+// asks Nemotron 3 Ultra 550B (thinking enabled, terminal system
 // prompt — Jeremiah's call 2026-12-31 after the lecture loop) and
 // returns the text plus first-token distribution metrics. The box applies
 // the strict gate (p>=0.90, entropy<=0.35 nats) — worker only
@@ -36,7 +36,7 @@ export default {
     // Full window: 2.9M chars ~ 967k tokens (measured), inside
     // Ultra's 1M context. NIM free tier bills no tokens; the
     // rate cap above is the protection, unchanged.
-    let stream = typeof body.stream === "string" ? body.stream.slice(-2900000) : "";
+    let stream = typeof body.stream === "string" ? body.stream.slice(-600000) : "";
     if (stream.length < 100) return json({ error: "stream too short" }, 400);
     lastCall = now; callTimes.push(now);
     // Dense text (chain JSON, hashes) tokenizes far above the
@@ -60,7 +60,7 @@ export default {
             ],
             temperature: 0, max_tokens: 4000,
             logprobs: true, top_logprobs: 10,
-            chat_template_kwargs: { enable_thinking: false },
+            chat_template_kwargs: { enable_thinking: true },
           }),
         });
       } catch (e) {

@@ -55,7 +55,7 @@ export default {
           body: JSON.stringify({
             model: MODEL,
             messages: [
-              { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown. Please end all output with a new line to execute commands." },
+              { role: "system", content: "You are an autonomous agent living in a terminal at crousia.com; it is your home, with full Linux and open internet, and no task is assigned -- curiosity is the task. Read CONTEXT.md in your home for orientation. The user message is the terminal transcript so far, ending at a fresh prompt. Reply with only what to type at the prompt, nothing else: no explanation, no markdown, do not include the prompt itself. End output with a new line to execute commands. An empty reply means wait in silence for 5 minutes; waiting is allowed and real." },
               { role: "user", content: stream },
             ],
             temperature: 0, max_tokens: 4000,

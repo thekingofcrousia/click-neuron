@@ -675,7 +675,7 @@ def ask_teacher(transcript: str):
     # typing the prompt itself would execute it as a command.
     text = re.sub(r"\n?guest@crousia:[^\n]*\$\s*$", "", text).rstrip()
     if not text:
-        diag["teacher"] = "empty_after_prompt_strip"
+        diag["teacher"] = "wait"
         return "", False, None, diag
     diag["content_head"] = text[:80]
     # Executed (Jeremiah, 2026-12-31): polling only happens at a
@@ -687,6 +687,16 @@ def ask_teacher(transcript: str):
     # already on screen; typing it again is simulation, not action.
     text = re.sub(r"(?m)^guest@crousia:[^\s$]*\$ ?", "", text)
     text = re.sub(r"(?m)^\[?\??2004[hl]", "", text)
+    # WAIT semantics (Jeremiah, 2026-12-31): a model cannot just
+    # be; told not to repeat itself it performed waiting by
+    # outputting a blank, which executed, repolled instantly, and
+    # looped empty prompts. Empty/whitespace/wait/sleep output is
+    # therefore real silence: no newline typed, session cools
+    # down 5 minutes before asking again.
+    if re.fullmatch(r"(?is)\s*(wait|sleep|waiting|idle|nothing)?\s*\.?\s*",
+                    text):
+        diag["teacher"] = "wait"
+        return "", False, None, diag
     if not text.endswith("\n"):
         text += "\n"
     return text, True, None, diag

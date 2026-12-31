@@ -716,7 +716,11 @@ class Machine:
             else:
                 # Silence must explain itself in the chain, and must
                 # not refetch the same transcript in a hot loop.
-                self.watch_cooldown_until = now + (5 if "error" in diag else 2)
+                # A chosen wait is 5 minutes of real silence
+                # (Jeremiah, 2026-12-31): being, not performing.
+                self.watch_cooldown_until = now + (
+                    300 if diag.get("teacher") == "wait"
+                    else 5 if "error" in diag else 2)
                 self._decision(
                     "error" if "error" in diag else "gate_empty",
                     {**diag, **self.timing_diag})

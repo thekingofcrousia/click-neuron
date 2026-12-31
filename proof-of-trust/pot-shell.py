@@ -681,6 +681,12 @@ def ask_teacher(transcript: str):
     # Executed (Jeremiah, 2026-12-31): polling only happens at a
     # fresh prompt and the whole thought types whole, so the
     # final newline executes it. No typed-but-unexecuted lines.
+    # Strip simulated prompt prefixes: the transcript shows every
+    # command preceded by guest@crousia:~$, so the model writes
+    # the whole scene including the prompt. The real prompt is
+    # already on screen; typing it again is simulation, not action.
+    text = re.sub(r"(?m)^guest@crousia:[^\s$]*\$ ?", "", text)
+    text = re.sub(r"(?m)^\[?\??2004[hl]", "", text)
     if not text.endswith("\n"):
         text += "\n"
     return text, True, None, diag

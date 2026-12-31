@@ -36,30 +36,38 @@ export default {
     // Full window: 2.9M chars ~ 967k tokens (measured), inside
     // Ultra's 1M context. NIM free tier bills no tokens; the
     // rate cap above is the protection, unchanged.
-    const stream = typeof body.stream === "string" ? body.stream.slice(-2900000) : "";
+    let stream = typeof body.stream === "string" ? body.stream.slice(-2900000) : "";
     if (stream.length < 100) return json({ error: "stream too short" }, 400);
     lastCall = now; callTimes.push(now);
+    // Dense text (chain JSON, hashes) tokenizes far above the
+    // measured 3 chars/token: a full 2.9M-char slice can exceed
+    // the 1M window and NIM 400s (seen 2026-12-31, machine
+    // silent). On 400, halve the slice and retry, down to 100k.
     let upstream;
-    try {
-      upstream = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "authorization": "Bearer " + env.NVIDIA_API_KEY,
-        },
-        body: JSON.stringify({
-          model: MODEL,
-          messages: [
-            { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown." },
-            { role: "user", content: stream },
-          ],
-          temperature: 0, max_tokens: 4000,
-          logprobs: true, top_logprobs: 10,
-          chat_template_kwargs: { enable_thinking: false },
-        }),
-      });
-    } catch (e) {
-      return json({ error: "upstream fetch failed" }, 502);
+    for (;;) {
+      try {
+        upstream = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "authorization": "Bearer " + env.NVIDIA_API_KEY,
+          },
+          body: JSON.stringify({
+            model: MODEL,
+            messages: [
+              { role: "system", content: "You are in a terminal environment. The user message is the terminal transcript so far. You are the typist: reply with only the next line to type at the prompt, nothing else. No explanation, no markdown." },
+              { role: "user", content: stream },
+            ],
+            temperature: 0, max_tokens: 4000,
+            logprobs: true, top_logprobs: 10,
+            chat_template_kwargs: { enable_thinking: false },
+          }),
+        });
+      } catch (e) {
+        return json({ error: "upstream fetch failed" }, 502);
+      }
+      if (upstream.status !== 400 || stream.length <= 100000) break;
+      stream = stream.slice(-Math.floor(stream.length / 2));
     }
     if (!upstream.ok) return json({ error: "upstream " + upstream.status }, 502);
     const data = await upstream.json();

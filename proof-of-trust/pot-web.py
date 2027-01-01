@@ -23,6 +23,7 @@ guest never reads or writes chain state directly. Auth headers and
 request bodies are never written to the chain. No secrets recorded.
 """
 import json
+import re
 import os
 import select
 import socket
@@ -506,6 +507,47 @@ class Handler(BaseHTTPRequestHandler):
                 return
             finally:
                 _model_sem.release()
+
+
+        # Guest dashboards (Jeremiah 2027-01-01): the machine
+        # builds web visualizers on localhost ports; expose
+        # 8081-8099 under /dash/<port>/ so they are reachable
+        # at crousia.com without Oracle security-list changes.
+        # Open like everything else here: proof of trust.
+        m = re.match(r"^/dash/(80[8-9][0-9]|809[0-9])(/.*)?$", path)
+        if m and self.command in ("GET", "POST"):
+            port = int(m.group(1))
+            sub = m.group(2) or "/"
+            if "?" in self.path:
+                sub += "?" + self.path.split("?", 1)[1]
+            try:
+                import http.client
+                conn = http.client.HTTPConnection(
+                    "127.0.0.1", port, timeout=10)
+                length = int(self.headers.get(
+                    "Content-Length") or 0)
+                body_in = self.rfile.read(length) if length else None
+                conn.request(self.command, sub, body=body_in,
+                             headers={"Content-Type": self.headers.get(
+                                 "Content-Type", "text/plain")})
+                resp = conn.getresponse()
+                body = resp.read()
+                self.send_response(resp.status)
+                self.send_header("Content-Type",
+                                 resp.getheader("Content-Type")
+                                 or "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            except Exception as e:
+                body = ("nothing serving on port %d yet (%s)\n"
+                        % (port, e)).encode()
+                self.send_response(502)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            return
 
         # Health probes answer without a chain append: the
         # updater's chain-head check must not queue behind the

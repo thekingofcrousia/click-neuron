@@ -717,7 +717,7 @@ def ask_teacher(transcript: str):
 # and pause threshold, blended by confidence decayed in silence.
 # No evidence -> honest fallback to the old constants, diag
 # says so. Machine/teacher chars are never fed as human rhythm.
-TIMING_FALLBACK_TEMPO_MS = 90.0    # old constant, now fallback
+TIMING_FALLBACK_TEMPO_MS = 120.0   # 100 wpm default (Jeremiah 2026-12-31)
 TIMING_FALLBACK_PAUSE_S = 1.2      # old constant, now fallback
 TIMING_TEMPO_MIN_MS = 30.0
 TIMING_TEMPO_MAX_MS = 400.0
@@ -774,10 +774,8 @@ class TimingDriver:
         tempo_pred = max(TIMING_TEMPO_MIN_MS,
                          min(TIMING_TEMPO_MAX_MS, pred))
         tempo = conf * tempo_pred + (1 - conf) * TIMING_FALLBACK_TEMPO_MS
-        # Silence decays toward rest: the longer nobody has typed,
-        # the slower the machine types when it does speak.
-        rest = 1.0 - math.exp(-max(silence_s, 0.0) / 60.0)
-        tempo += (TIMING_TEMPO_MAX_MS - tempo) * rest * 0.5
+        # No rest slowdown (Jeremiah 2026-12-31): default 100 wpm,
+        # human rhythm overrides via confidence blend only.
         tempo = max(TIMING_TEMPO_MIN_MS,
                     min(TIMING_TEMPO_MAX_MS, tempo))
         # Pause: fast rhythm -> a short silence is already a real

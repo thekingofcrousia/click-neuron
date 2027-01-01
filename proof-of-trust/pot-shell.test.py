@@ -145,7 +145,7 @@ print("pot-shell NIM-primary / local-disabled tests OK")
 td = ps.TimingDriver(state_dir="/nonexistent-pot-state")
 d = td.predict(0)
 assert d["timing"] == "fallback_no_evidence", d
-assert d["timing_tempo_ms"] == 90.0 and d["timing_pause_s"] == 1.2, d
+assert d["timing_tempo_ms"] == 120.0 and d["timing_pause_s"] == 1.2, d
 assert d["timing_evidence"] == 0
 # Fast typist ~70ms: tempo drops below fallback, pause shortens.
 fast = ps.TimingDriver(state_dir="/nonexistent-pot-state")

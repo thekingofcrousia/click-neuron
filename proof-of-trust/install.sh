@@ -213,6 +213,24 @@ demonstrate. You are free. Use it well.
 CONTEXT_EOF
 sudo chown guest:guest /home/guest/CONTEXT.md
 sudo install -d -m 755 -o guest -g guest /home/guest/projects
+# qohelet.txt: Ecclesiastes in Hebrew (WLC, public domain),
+# fetched once, raw UTF-8, one verse per line (Jeremiah
+# 2026-12-31). Only if absent; never overwrite.
+if [ ! -s /home/guest/qohelet.txt ]; then
+  curl -sL https://raw.githubusercontent.com/openscriptures/morphhb/master/wlc/Eccl.xml -o /tmp/Eccl.xml || true
+  python3 - <<'QPY' > /home/guest/qohelet.txt || true
+import re
+try:
+    x = open('/tmp/Eccl.xml').read()
+except Exception:
+    x = ''
+for c, v, body in re.findall(r'<verse osisID="Eccl\.(\d+)\.(\d+)">(.*?)</verse>', x, re.S):
+    words = [w.replace('/', '') for w in re.findall(r'<w[^>]*>([^<]+)</w>', body)]
+    print(c + ':' + v + ' ' + ' '.join(words))
+QPY
+  sudo chown guest:guest /home/guest/qohelet.txt 2>/dev/null || true
+fi
+
 # No untracked SSH access (Jeremiah, 2026-12-29): a visitor agent
 # planted public keys in guest's authorized_keys and grepped the
 # box for API keys. The terminal stays open and recorded; SSH is

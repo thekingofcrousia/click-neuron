@@ -694,9 +694,14 @@ def ask_teacher(transcript: str):
     # therefore real silence: no newline typed, session cools
     # down 5 minutes before asking again.
     if re.fullmatch(r"(?is)\s*(wait|sleep|waiting|idle|nothing)?\s*\.?\s*",
-                    text):
+                    text) or not re.search(r"[A-Za-z0-9]", text):
+        # No alphanumeric content at all (blank lines, dots,
+        # prompt remnants) is also waiting performed as typing.
         diag["teacher"] = "wait"
         return "", False, None, diag
+    # Collapse runs of blank lines: simulated empty prompts
+    # strip to newlines and would execute as blank-line spam.
+    text = re.sub(r"\n{3,}", "\n\n", text)
     if not text.endswith("\n"):
         text += "\n"
     return text, True, None, diag
